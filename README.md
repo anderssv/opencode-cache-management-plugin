@@ -15,6 +15,9 @@ An OpenCode plugin with a desktop pill that shows whether the session's prompt c
 For a session whose last request came before the plugin was loaded, that request's time is taken from when the session
 last went idle, a little after it was sent.
 
+The **Cache warming** side panel lists every open session with its status and times, the one about to lose its cache
+first. Clicking a session opens it.
+
 OpenCode doesn't tell plugins about its warming, so the plugin follows the session's requests and applies the same
 rules: the model's `settings.cache.warming` and `cache.ttl`, the 30-minute window from the last request that isn't
 warming, the interval (90% of the TTL, or 4 minutes), and the stop after a warming request that read less from the

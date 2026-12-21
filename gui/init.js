@@ -71,12 +71,30 @@ function notWarmed(why) {
   };
 }
 
+// core/panel.ts
+var ORDER = { cooling: 0, warming: 1, cold: 2, off: 3, unknown: 4 };
+function panelRows(sessions, stateOf, now, time) {
+  return sessions.filter((session) => !session.parentId).map((session) => {
+    const state = stateOf(session.id);
+    const status = state ? statusOf(state, now) : undefined;
+    const pill = status ? pillOf(status, now, time) : undefined;
+    const row = {
+      id: session.id,
+      title: session.title || session.id,
+      label: pill?.label ?? "No request yet",
+      ...pill?.tone ? { tone: pill.tone } : {},
+      details: pill?.rows ?? []
+    };
+    return { row, rank: ORDER[status?.phase ?? "unknown"], until: status && "cacheUntil" in status ? status.cacheUntil : 0 };
+  }).sort((a, b) => a.rank - b.rank || (a.rank === 2 ? b.until - a.until : a.until - b.until)).map(({ row }) => row);
+}
+
 // src/gui/init.ts
 var plugin = require("@opencode/plugin");
 var ui = require("@opencode/ui");
 var RPC_ID = "cache-warming";
 module.exports = plugin.defineWindow((ctx) => {
-  const { Server, System, I18n } = ctx.services;
+  const { Server, System, I18n, Sessions, Tabs } = ctx.services;
   const changed = ctx.CreateSignal();
   const sessions = new Map;
   const load = (sessionID) => task.spawn(async () => {
@@ -103,19 +121,23 @@ module.exports = plugin.defineWindow((ctx) => {
     loop();
   });
   loop();
-  const pillFor = (props) => {
-    const sessionID = props.sessionId ?? props.session?.id;
-    if (!sessionID)
-      return;
+  const stateOf = (sessionID) => {
     if (!sessions.has(sessionID)) {
       sessions.set(sessionID, null);
       load(sessionID);
     }
-    const session = sessions.get(sessionID);
+    return sessions.get(sessionID) ?? undefined;
+  };
+  const time = (at) => I18n.Date(at, "time");
+  const pillFor = (props) => {
+    const sessionID = props.sessionId ?? props.session?.id;
+    if (!sessionID)
+      return;
+    const session = stateOf(sessionID);
     if (!session)
       return;
     const now = System.Now();
-    return pillOf(statusOf(session, now), now, (at) => I18n.Date(at, "time"));
+    return pillOf(statusOf(session, now), now, time);
   };
   ctx.AddComposerPill({
     id: "warming",
@@ -142,5 +164,38 @@ module.exports = plugin.defineWindow((ctx) => {
         ...pill.rows.map((row) => ui.row({ gap: 8, align: "center" }, [ui.text(row.label, { color: "text-weak", grow: 1 }), ui.text(row.detail, { size: 12 })]))
       ]));
     }
+  });
+  Tabs.Changed.Connect(() => changed.Fire());
+  Sessions.Changed.Connect(() => changed.Fire());
+  const panelRow = (row, routed) => ui.frame({
+    key: `session-${row.id}`,
+    direction: "col",
+    gap: 2,
+    pad: 6,
+    radius: 6,
+    w: "full",
+    minW: 0,
+    cursor: "pointer",
+    hover: "surface-hover",
+    ...row.id === routed ? { fill: "surface-selected" } : {},
+    onPress: () => Tabs.Open({ sessionId: row.id, server: Sessions.Get(row.id)?.serverId ?? "local", focus: true })
+  }, [
+    ui.row({ gap: 8, align: "center", w: "full", minW: 0 }, [
+      ui.icon("waveform", { size: 14, ...row.tone ? { tone: row.tone } : { color: "icon-weak" } }),
+      ui.text(row.title, { grow: 1, truncate: true, minW: 0 }),
+      ui.text(row.label, { size: 12, color: "text-weak" })
+    ]),
+    ...row.details.map((line) => ui.text(`${line.label} · ${line.detail}`, { size: 12, color: "text-weak", wrap: true, pl: 22 }))
+  ]);
+  ctx.AddPanel({
+    id: "sessions",
+    title: "Cache warming",
+    icon: "waveform",
+    description: "Cache warming status and times for every open session",
+    render: (view, props) => view.Memo("sessions", `${changed.Version()}:${props.sessionId}`, () => {
+      const now = System.Now();
+      const rows = panelRows(Sessions.Open(), stateOf, now, time);
+      return ui.col({ w: "full", pad: 8, gap: 4 }, rows.length ? rows.map((row) => panelRow(row, props.sessionId)) : [ui.text("No open sessions", { color: "text-weak" })]);
+    })
   });
 });
