@@ -84,8 +84,12 @@ export function statusOf(session: SessionWarming, now: number): Status {
   return { phase, stopsAt, cacheUntil, ...spent };
 }
 
-// Time left rounds up ("1m" until it's gone), time since rounds down.
+const DAYS_AFTER_MS = 48 * 3_600_000;
+const days = (ms: number) => Math.ceil(ms / 86_400_000);
+
+// Time left rounds up ("1m" until it's gone), time since rounds down; over 48 hours, whole days rounded up.
 const span = (ms: number, round: (n: number) => number = Math.ceil) => {
+  if (ms > DAYS_AFTER_MS) return `${days(ms)}d`;
   const minutes = round(ms / 60_000);
   if (ms < 60_000) return "<1m";
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
@@ -125,7 +129,7 @@ export function pillOf(status: Status, now: number, time: (epochMs: number) => s
       };
     case "cold": {
       const since = now - status.cacheUntil;
-      const ago = since < 60_000 ? "under a minute ago" : `${Math.floor(since / 60_000)} min ago`;
+      const ago = since < 60_000 ? "under a minute ago" : since > DAYS_AFTER_MS ? `${days(since)} days ago` : `${Math.floor(since / 60_000)} min ago`;
       return {
         label: `Cold ${span(since, Math.floor)} ago`,
         title: `The cache expired around ${time(status.cacheUntil)} (${ago}). The next request writes it again; warming starts again with it.${spent}`,

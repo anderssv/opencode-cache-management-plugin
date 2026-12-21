@@ -14,7 +14,11 @@ function statusOf(session, now) {
   const phase = now < stopsAt ? "warming" : now < cacheUntil ? "cooling" : "cold";
   return { phase, stopsAt, cacheUntil, ...spent };
 }
+var DAYS_AFTER_MS = 48 * 3600000;
+var days = (ms) => Math.ceil(ms / 86400000);
 var span = (ms, round = Math.ceil) => {
+  if (ms > DAYS_AFTER_MS)
+    return `${days(ms)}d`;
   const minutes = round(ms / 60000);
   if (ms < 60000)
     return "<1m";
@@ -45,7 +49,7 @@ function pillOf(status, now, time) {
       };
     case "cold": {
       const since = now - status.cacheUntil;
-      const ago = since < 60000 ? "under a minute ago" : `${Math.floor(since / 60000)} min ago`;
+      const ago = since < 60000 ? "under a minute ago" : since > DAYS_AFTER_MS ? `${days(since)} days ago` : `${Math.floor(since / 60000)} min ago`;
       return {
         label: `Cold ${span(since, Math.floor)} ago`,
         title: `The cache expired around ${time(status.cacheUntil)} (${ago}). The next request writes it again; warming starts again with it.${spent}`,

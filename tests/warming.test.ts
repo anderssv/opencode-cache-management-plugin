@@ -154,3 +154,13 @@ describe("activityFromSession: for a session seen before the plugin was, when it
     expect(activityFromSession({}, 900)).toBeUndefined();
   });
 });
+
+describe("pillOf: over 48 hours in whole days, rounded up", () => {
+  const time = (ms: number) => `t${ms / MIN}`;
+  test("49 hours ago is 3 days; 48 hours is still hours", () => {
+    const cold = { phase: "cold" as const, stopsAt: 0, cacheUntil: 0 };
+    expect(pillOf(cold, 49 * 60 * MIN, time).label).toBe("Cold 3d ago");
+    expect(pillOf(cold, 49 * 60 * MIN, time).rows[0]!.detail).toBe("about t0 · 3 days ago");
+    expect(pillOf(cold, 48 * 60 * MIN, time).label).toBe("Cold 48h 0m ago");
+  });
+});
