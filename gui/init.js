@@ -1,0 +1,111 @@
+// core/warming.ts
+var DEFAULT_INTERVAL_MS = 4 * 60000;
+var DEFAULT_TTL_MS = 5 * 60000;
+var DEFAULT_DURATION_MS = 30 * 60000;
+function statusOf(session, now) {
+  const { warming } = session;
+  if (warming.kind !== "warm")
+    return;
+  const lastSent = Math.max(session.activityAt, session.warmedAt ?? 0);
+  const spent = session.warms ? { warms: session.warms } : {};
+  const stopsAt = session.missedAt ?? session.activityAt + warming.durationMs;
+  const more = session.missedAt !== undefined ? 0 : Math.max(0, Math.ceil((stopsAt - lastSent) / warming.intervalMs) - 1);
+  const cacheUntil = lastSent + more * warming.intervalMs + warming.ttlMs;
+  const phase = now < stopsAt ? "warming" : now < cacheUntil ? "cooling" : "cold";
+  return { phase, stopsAt, cacheUntil, ...spent };
+}
+var span = (ms) => {
+  const minutes = Math.ceil(ms / 60000);
+  if (ms < 60000)
+    return "<1m";
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
+};
+var inWords = (ms) => ms < 60000 ? "in under a minute" : `in ${Math.ceil(ms / 60000)} min`;
+function pillOf(status, now, time) {
+  const spent = status.warms ? ` ${status.warms} warming request${status.warms === 1 ? "" : "s"} so far.` : "";
+  const spentRow = status.warms ? [{ label: "Warming requests", detail: String(status.warms) }] : [];
+  const gone = `the cache is gone around ${time(status.cacheUntil)} (${inWords(status.cacheUntil - now)}).`;
+  const expires = { label: "Cache expires", detail: `about ${time(status.cacheUntil)} · ${inWords(status.cacheUntil - now)}` };
+  switch (status.phase) {
+    case "warming":
+      return {
+        label: `Warm ${span(status.cacheUntil - now)}`,
+        tone: "success",
+        title: `Cache warming is on. Warming stops at ${time(status.stopsAt)} (${inWords(status.stopsAt - now)}); ${gone}${spent}`,
+        rows: [{ label: "Warming stops", detail: `${time(status.stopsAt)} · ${inWords(status.stopsAt - now)}` }, expires, ...spentRow]
+      };
+    case "cooling":
+      return {
+        label: `Cache ${span(status.cacheUntil - now)}`,
+        tone: "warning",
+        title: `Warming stopped at ${time(status.stopsAt)}; ${gone}${spent}`,
+        rows: [{ label: "Warming stopped", detail: time(status.stopsAt) }, expires, ...spentRow]
+      };
+    case "cold":
+      return {
+        label: "Cache cold",
+        title: `The cache expired around ${time(status.cacheUntil)}. The next request writes it again; warming starts again with it.${spent}`,
+        rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)}` }, ...spentRow]
+      };
+  }
+}
+
+// src/gui/init.ts
+var plugin = require("@opencode/plugin");
+var RPC_ID = "cache-warming";
+var ICONS = { warming: "status-active", cooling: "warning", cold: "circle-ban-sign" };
+module.exports = plugin.defineWindow((ctx) => {
+  const { Server, System, I18n } = ctx.services;
+  const changed = ctx.CreateSignal();
+  const sessions = new Map;
+  const load = (sessionID) => task.spawn(async () => {
+    const res = await Server.RpcAsync(RPC_ID, "session", { sessionID });
+    if (!res.ok)
+      return;
+    sessions.set(sessionID, res.json?.output?.session ?? null);
+    changed.Fire();
+  });
+  Server.OnEvent(`rpc.${RPC_ID}.changed`).Connect((event) => {
+    const data = event.data ?? {};
+    if (!data.sessionID)
+      return;
+    sessions.set(data.sessionID, data.session ?? null);
+    changed.Fire();
+  });
+  let ticks = 0;
+  const loop = () => task.delay(15, () => {
+    ticks += 1;
+    if (ticks % 4 === 0)
+      for (const sessionID of sessions.keys())
+        load(sessionID);
+    changed.Fire();
+    loop();
+  });
+  loop();
+  ctx.AddComposerPill({
+    id: "warming",
+    show: (props) => {
+      changed.Version();
+      const sessionID = props.sessionId ?? props.session?.id;
+      if (!sessionID)
+        return;
+      if (!sessions.has(sessionID)) {
+        sessions.set(sessionID, null);
+        load(sessionID);
+      }
+      const session = sessions.get(sessionID);
+      const now = System.Now();
+      const status = session ? statusOf(session, now) : undefined;
+      if (!status)
+        return;
+      const pill = pillOf(status, now, (at) => I18n.Date(at, "time"));
+      return {
+        icon: ICONS[status.phase],
+        label: pill.label,
+        title: pill.title,
+        ...pill.tone ? { tone: pill.tone } : {},
+        rows: pill.rows.map((row, index) => ({ id: `row-${index}`, ...row }))
+      };
+    }
+  });
+});

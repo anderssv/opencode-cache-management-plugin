@@ -1,0 +1,42 @@
+import { Rpc } from "@opencode/schema/rpc";
+
+const warming = {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: ["off", "outlives", "invalid", "warm"] },
+    intervalMs: { type: "number" },
+    durationMs: { type: "number" },
+    ttlMs: { type: "number" },
+  },
+  required: ["kind"],
+  additionalProperties: false,
+} as const;
+
+const session = {
+  type: "object",
+  properties: {
+    warming,
+    activityAt: { type: "number" },
+    warmedAt: { type: "number" },
+    missedAt: { type: "number" },
+    warms: { type: "number" },
+  },
+  required: ["warming", "activityAt"],
+  additionalProperties: false,
+} as const;
+
+/** What the desktop pill reads: a session's warming, and when it changes. */
+export const CacheWarming = Rpc.define({
+  id: "cache-warming",
+  methods: {
+    session: {
+      input: { type: "object", properties: { sessionID: { type: "string" } }, required: ["sessionID"], additionalProperties: false },
+      output: { type: "object", properties: { session }, additionalProperties: false },
+    },
+  },
+  events: {
+    changed: {
+      schema: { type: "object", properties: { sessionID: { type: "string" }, session }, required: ["sessionID"], additionalProperties: false },
+    },
+  },
+});

@@ -1,0 +1,26 @@
+# opencode-cache-warming-pill
+
+An OpenCode plugin with a desktop pill that shows whether the session's prompt cache is being
+[warmed](https://opencode.ai/docs/warming/), and how long until warming stops and the cache expires.
+
+- **Warm 23m** (green): warming is on; the cache is expected to last 23 more minutes. The menu says when warming
+  stops, when the cache expires and how many warming requests were sent.
+- **Cache 3m** (yellow): warming has stopped (30 minutes after the last request, or after a warming request missed
+  the cache); the cache lives until its TTL runs out.
+- **Cache cold**: the cache has expired. The next request writes it again, and warming starts again with it.
+- No pill: warming is off for the session's model, or its cache outlives the warming window.
+
+OpenCode doesn't tell plugins about its warming, so the plugin follows the session's requests and applies the same
+rules: the model's `settings.cache.warming` and `cache.ttl`, the 30-minute window from the last request that isn't
+warming, the interval (90% of the TTL, or 4 minutes), and the stop after a warming request that read less from the
+cache than it wrote (read from Anthropic's usage fields). Subagent sessions aren't warmed and get no pill.
+
+The top-level `warming` setting can't be read by a plugin. If you use it, copy it into the plugin's options:
+
+```json
+{ "package": "/path/to/opencode-cache-warming", "options": { "warming": { "duration": "1 hour" } } }
+```
+
+State is kept in memory; after a restart the pill shows again with the next request, as OpenCode's warming does.
+
+Tests: `bun test`. GUI bundle: `bun run build`.

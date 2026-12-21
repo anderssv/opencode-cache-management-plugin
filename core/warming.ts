@@ -1,0 +1,129 @@
+// Mirrors OpenCode's built-in session warming (https://opencode.ai/docs/warming/), which a plugin can't ask about:
+// the same settings and timing, so the pill can say when warming stops and when the cache expires.
+
+const UNITS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+const WORDS: [RegExp, string][] = [[/^millis?(econds?)?$/, "ms"], [/^sec(ond)?s?$/, "s"], [/^min(ute)?s?$/, "m"], [/^hours?$/, "h"], [/^days?$/, "d"]];
+
+/** "5m", "30 seconds", "1 hour": milliseconds, or undefined. */
+export function parseDuration(text: string | undefined): number | undefined {
+  const match = text?.trim().match(/^([\d.]+)\s*([a-z]+)$/i);
+  if (!match) return undefined;
+  const word = match[2]!.toLowerCase();
+  const unit = UNITS[word] !== undefined ? word : WORDS.find(([pattern]) => pattern.test(word))?.[1];
+  const value = Number(match[1]);
+  return unit && Number.isFinite(value) ? value * UNITS[unit]! : undefined;
+}
+
+export type WarmingSetting = boolean | { readonly prompt?: string; readonly interval?: string; readonly duration?: string };
+
+export type Warming =
+  | { readonly kind: "off" }
+  | { readonly kind: "outlives" }
+  | { readonly kind: "invalid" }
+  | { readonly kind: "warm"; readonly intervalMs: number; readonly durationMs: number; readonly ttlMs: number };
+
+const DEFAULT_INTERVAL_MS = 4 * 60_000;
+const DEFAULT_TTL_MS = 5 * 60_000;
+const DEFAULT_DURATION_MS = 30 * 60_000;
+export const DEFAULT_PROMPT = "This is a keep-alive request. Do not perform any work or use tools. Reply with exactly: OK";
+
+/** A model's `settings.cache` and the top-level `warming` setting, resolved as OpenCode does. */
+export function resolveWarming(cache: { readonly ttl?: string; readonly warming?: WarmingSetting } | undefined, topLevel?: WarmingSetting): Warming {
+  const own = cache?.warming;
+  if (!(own ?? topLevel)) return { kind: "off" };
+  const fields = { ...(typeof topLevel === "object" ? topLevel : {}), ...(typeof own === "object" ? own : {}) };
+  const durationMs = fields.duration ? parseDuration(fields.duration) : DEFAULT_DURATION_MS;
+  const ttl = parseDuration(cache?.ttl);
+  const auto = !fields.interval || fields.interval === "auto";
+  const intervalMs = auto ? (ttl ? ttl * 0.9 : DEFAULT_INTERVAL_MS) : parseDuration(fields.interval);
+  if (durationMs === undefined || intervalMs === undefined || intervalMs <= 0) return { kind: "invalid" };
+  if (intervalMs >= durationMs) return auto ? { kind: "outlives" } : { kind: "invalid" };
+  return { kind: "warm", intervalMs, durationMs, ttlMs: ttl ?? Math.max(DEFAULT_TTL_MS, intervalMs) };
+}
+
+/** OpenCode stops warming a session after a warming request that read less from the cache than it wrote. */
+export const missedCache = (cache: { readonly read: number; readonly write: number }) => cache.read < cache.write;
+
+/** The cache tokens in a response's usage (Anthropic's names); undefined when it doesn't say. */
+export function cacheUsage(body: string): { read: number; write: number } | undefined {
+  const read = body.match(/"cache_read_input_tokens"\s*:\s*(\d+)/);
+  const write = body.match(/"cache_creation_input_tokens"\s*:\s*(\d+)/);
+  return read || write ? { read: Number(read?.[1] ?? 0), write: Number(write?.[1] ?? 0) } : undefined;
+}
+
+export interface SessionWarming {
+  readonly warming: Warming;
+  /** When the latest request that wasn't warming was sent: the window counts from it. */
+  readonly activityAt: number;
+  readonly warmedAt?: number;
+  /** A warming request missed the cache: warming has stopped until the next request. */
+  readonly missedAt?: number;
+  readonly warms?: number;
+}
+
+export interface Status {
+  readonly phase: "warming" | "cooling" | "cold";
+  readonly stopsAt: number;
+  readonly cacheUntil: number;
+  readonly warms?: number;
+}
+
+/** Where a session's warming is now; undefined when it isn't warmed. */
+export function statusOf(session: SessionWarming, now: number): Status | undefined {
+  const { warming } = session;
+  if (warming.kind !== "warm") return undefined;
+  const lastSent = Math.max(session.activityAt, session.warmedAt ?? 0);
+  const spent = session.warms ? { warms: session.warms } : {};
+  const stopsAt = session.missedAt ?? session.activityAt + warming.durationMs;
+  // Each warming request is sent an interval after the one before, as long as that is still inside the window.
+  const more = session.missedAt !== undefined ? 0 : Math.max(0, Math.ceil((stopsAt - lastSent) / warming.intervalMs) - 1);
+  const cacheUntil = lastSent + more * warming.intervalMs + warming.ttlMs;
+  const phase = now < stopsAt ? "warming" : now < cacheUntil ? "cooling" : "cold";
+  return { phase, stopsAt, cacheUntil, ...spent };
+}
+
+const span = (ms: number) => {
+  const minutes = Math.ceil(ms / 60_000);
+  if (ms < 60_000) return "<1m";
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
+};
+const inWords = (ms: number) => (ms < 60_000 ? "in under a minute" : `in ${Math.ceil(ms / 60_000)} min`);
+
+export interface Pill {
+  readonly label: string;
+  readonly tone?: "success" | "warning";
+  /** The pill's heading, as a sentence. */
+  readonly title: string;
+  /** The lines of the menu the pill opens. */
+  readonly rows: readonly { readonly label: string; readonly detail: string }[];
+}
+
+/** The pill for a status; `time` writes a clock time. */
+export function pillOf(status: Status, now: number, time: (epochMs: number) => string): Pill {
+  const spent = status.warms ? ` ${status.warms} warming request${status.warms === 1 ? "" : "s"} so far.` : "";
+  const spentRow = status.warms ? [{ label: "Warming requests", detail: String(status.warms) }] : [];
+  const gone = `the cache is gone around ${time(status.cacheUntil)} (${inWords(status.cacheUntil - now)}).`;
+  const expires = { label: "Cache expires", detail: `about ${time(status.cacheUntil)} · ${inWords(status.cacheUntil - now)}` };
+  switch (status.phase) {
+    case "warming":
+      return {
+        label: `Warm ${span(status.cacheUntil - now)}`,
+        tone: "success",
+        title: `Cache warming is on. Warming stops at ${time(status.stopsAt)} (${inWords(status.stopsAt - now)}); ${gone}${spent}`,
+        rows: [{ label: "Warming stops", detail: `${time(status.stopsAt)} · ${inWords(status.stopsAt - now)}` }, expires, ...spentRow],
+      };
+    case "cooling":
+      return {
+        label: `Cache ${span(status.cacheUntil - now)}`,
+        tone: "warning",
+        title: `Warming stopped at ${time(status.stopsAt)}; ${gone}${spent}`,
+        rows: [{ label: "Warming stopped", detail: time(status.stopsAt) }, expires, ...spentRow],
+      };
+    case "cold":
+      return {
+        label: "Cache cold",
+        title: `The cache expired around ${time(status.cacheUntil)}. The next request writes it again; warming starts again with it.${spent}`,
+        rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)}` }, ...spentRow],
+      };
+  }
+}

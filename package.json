@@ -1,0 +1,28 @@
+{
+  "name": "opencode-cache-warming-pill",
+  "version": "0.1.0",
+  "description": "OpenCode plugin with a desktop pill that shows whether a session's prompt cache is being warmed, and how long until warming stops and the cache expires",
+  "type": "module",
+  "private": true,
+  "files": ["index.ts", "rpc.ts", "core/", "gui/", "README.md"],
+  "scripts": {
+    "test": "bun test",
+    "build": "bun build src/gui/init.ts --format=cjs --target=node --external @opencode/plugin --external @opencode/ui --outfile gui/init.js"
+  },
+  "author": "Anders Sveen <anders@f12.no>",
+  "license": "MIT",
+  "dependencies": {
+    "@opencode/plugin": "2.3.0",
+    "@opencode/schema": "2.3.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "@types/node": "^26.6.4",
+    "typescript": "^7.0.2"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./rpc": "./rpc.ts",
+    "./gui-experimental": "./gui/plugin.toml"
+  }
+}
