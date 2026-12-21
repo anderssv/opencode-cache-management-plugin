@@ -60,6 +60,9 @@ module.exports = plugin.defineWindow((ctx: any) => {
         icon: "waveform",
         label: pill.label,
         title: pill.title,
+        // Not in the pill's documented fields (the host shows `title` only as the menu's heading); `help` is the
+        // tooltip field of the host's other UI nodes, tried here for the hover.
+        help: pill.title,
         ...(pill.tone ? { tone: pill.tone } : {}),
         rows: pill.rows.map((row, index) => ({ id: `row-${index}`, ...row })),
       };

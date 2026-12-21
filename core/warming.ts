@@ -84,8 +84,9 @@ export function statusOf(session: SessionWarming, now: number): Status {
   return { phase, stopsAt, cacheUntil, ...spent };
 }
 
-const span = (ms: number) => {
-  const minutes = Math.ceil(ms / 60_000);
+// Time left rounds up ("1m" until it's gone), time since rounds down.
+const span = (ms: number, round: (n: number) => number = Math.ceil) => {
+  const minutes = round(ms / 60_000);
   if (ms < 60_000) return "<1m";
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
 };
@@ -122,12 +123,15 @@ export function pillOf(status: Status, now: number, time: (epochMs: number) => s
         title: `Warming stopped at ${time(status.stopsAt)}; ${gone}${spent}`,
         rows: [{ label: "Warming stopped", detail: time(status.stopsAt) }, expires, ...spentRow],
       };
-    case "cold":
+    case "cold": {
+      const since = now - status.cacheUntil;
+      const ago = since < 60_000 ? "under a minute ago" : `${Math.floor(since / 60_000)} min ago`;
       return {
-        label: "Cache cold",
-        title: `The cache expired around ${time(status.cacheUntil)}. The next request writes it again; warming starts again with it.${spent}`,
-        rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)}` }, ...spentRow],
+        label: `Cold ${span(since, Math.floor)} ago`,
+        title: `The cache expired around ${time(status.cacheUntil)} (${ago}). The next request writes it again; warming starts again with it.${spent}`,
+        rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)} · ${ago}` }, ...spentRow],
       };
+    }
   }
 }
 

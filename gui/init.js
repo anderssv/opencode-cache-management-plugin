@@ -14,8 +14,8 @@ function statusOf(session, now) {
   const phase = now < stopsAt ? "warming" : now < cacheUntil ? "cooling" : "cold";
   return { phase, stopsAt, cacheUntil, ...spent };
 }
-var span = (ms) => {
-  const minutes = Math.ceil(ms / 60000);
+var span = (ms, round = Math.ceil) => {
+  const minutes = round(ms / 60000);
   if (ms < 60000)
     return "<1m";
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
@@ -43,12 +43,15 @@ function pillOf(status, now, time) {
         title: `Warming stopped at ${time(status.stopsAt)}; ${gone}${spent}`,
         rows: [{ label: "Warming stopped", detail: time(status.stopsAt) }, expires, ...spentRow]
       };
-    case "cold":
+    case "cold": {
+      const since = now - status.cacheUntil;
+      const ago = since < 60000 ? "under a minute ago" : `${Math.floor(since / 60000)} min ago`;
       return {
-        label: "Cache cold",
-        title: `The cache expired around ${time(status.cacheUntil)}. The next request writes it again; warming starts again with it.${spent}`,
-        rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)}` }, ...spentRow]
+        label: `Cold ${span(since, Math.floor)} ago`,
+        title: `The cache expired around ${time(status.cacheUntil)} (${ago}). The next request writes it again; warming starts again with it.${spent}`,
+        rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)} · ${ago}` }, ...spentRow]
       };
+    }
   }
 }
 var WHY = {
@@ -116,6 +119,7 @@ module.exports = plugin.defineWindow((ctx) => {
         icon: "waveform",
         label: pill.label,
         title: pill.title,
+        help: pill.title,
         ...pill.tone ? { tone: pill.tone } : {},
         rows: pill.rows.map((row, index) => ({ id: `row-${index}`, ...row }))
       };

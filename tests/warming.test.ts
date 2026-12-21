@@ -99,8 +99,12 @@ describe("pillOf: the pill's label, tone and hover", () => {
 
   test("cold, and long times in hours", () => {
     expect(pillOf({ phase: "cold", stopsAt: at(30), cacheUntil: at(33) }, at(40), time)).toMatchObject({
-      label: "Cache cold", title: "The cache expired around t33. The next request writes it again; warming starts again with it.",
+      label: "Cold 7m ago",
+      title: "The cache expired around t33 (7 min ago). The next request writes it again; warming starts again with it.",
+      rows: [{ label: "Cache expired", detail: "about t33 · 7 min ago" }],
     });
+    expect(pillOf({ phase: "cold", stopsAt: at(30), cacheUntil: at(33) }, at(33.5), time).label).toBe("Cold <1m ago");
+    expect(pillOf({ phase: "cold", stopsAt: at(30), cacheUntil: at(33) }, at(130), time).label).toBe("Cold 1h 37m ago");
     expect(pillOf({ phase: "warming", stopsAt: at(90), cacheUntil: at(95) }, at(0), time).label).toBe("Warm 1h 35m");
   });
 });
