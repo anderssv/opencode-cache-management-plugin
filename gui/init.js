@@ -73,6 +73,7 @@ function notWarmed(why) {
 
 // src/gui/init.ts
 var plugin = require("@opencode/plugin");
+var ui = require("@opencode/ui");
 var RPC_ID = "cache-warming";
 module.exports = plugin.defineWindow((ctx) => {
   const { Server, System, I18n } = ctx.services;
@@ -102,31 +103,44 @@ module.exports = plugin.defineWindow((ctx) => {
     loop();
   });
   loop();
+  const pillFor = (props) => {
+    const sessionID = props.sessionId ?? props.session?.id;
+    if (!sessionID)
+      return;
+    if (!sessions.has(sessionID)) {
+      sessions.set(sessionID, null);
+      load(sessionID);
+    }
+    const session = sessions.get(sessionID);
+    if (!session)
+      return;
+    const now = System.Now();
+    return pillOf(statusOf(session, now), now, (at) => I18n.Date(at, "time"));
+  };
   ctx.AddComposerPill({
     id: "warming",
     show: (props) => {
       changed.Version();
-      const sessionID = props.sessionId ?? props.session?.id;
-      if (!sessionID)
+      const pill = pillFor(props);
+      if (!pill)
         return;
-      if (!sessions.has(sessionID)) {
-        sessions.set(sessionID, null);
-        load(sessionID);
-      }
-      const session = sessions.get(sessionID);
-      const now = System.Now();
-      if (!session)
-        return;
-      const status = statusOf(session, now);
-      const pill = pillOf(status, now, (at) => I18n.Date(at, "time"));
       return {
         icon: "waveform",
         label: pill.label,
         title: pill.title,
-        help: pill.title,
         ...pill.tone ? { tone: pill.tone } : {},
         rows: pill.rows.map((row, index) => ({ id: `row-${index}`, ...row }))
       };
+    },
+    renderMenu: (view, props) => {
+      changed.Version();
+      const pill = pillFor(props);
+      if (!pill)
+        return null;
+      return view.Memo("menu", `${changed.Version()}:${pill.title}`, () => ui.col({ w: "full", pad: 8, gap: 8 }, [
+        ui.text(pill.title, { wrap: true, selectable: true }),
+        ...pill.rows.map((row) => ui.row({ gap: 8, align: "center" }, [ui.text(row.label, { color: "text-weak", grow: 1 }), ui.text(row.detail, { size: 12 })]))
+      ]));
     }
   });
 });

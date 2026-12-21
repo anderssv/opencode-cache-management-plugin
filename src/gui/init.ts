@@ -7,6 +7,7 @@ declare const module: { exports: unknown };
 declare const task: { spawn(fn: () => unknown): unknown; delay(seconds: number, fn: () => unknown): unknown };
 
 const plugin = require("@opencode/plugin");
+const ui = require("@opencode/ui");
 
 const RPC_ID = "cache-warming";
 
@@ -41,31 +42,47 @@ module.exports = plugin.defineWindow((ctx: any) => {
     });
   loop();
 
+  const pillFor = (props: any) => {
+    const sessionID = (props.sessionId ?? props.session?.id) as string | undefined;
+    if (!sessionID) return undefined;
+    if (!sessions.has(sessionID)) {
+      sessions.set(sessionID, null);
+      load(sessionID);
+    }
+    const session = sessions.get(sessionID);
+    if (!session) return undefined;
+    const now = System.Now();
+    return pillOf(statusOf(session, now), now, (at) => I18n.Date(at, "time"));
+  };
+
   ctx.AddComposerPill({
     id: "warming",
     show: (props: any) => {
       changed.Version();
-      const sessionID = (props.sessionId ?? props.session?.id) as string | undefined;
-      if (!sessionID) return undefined;
-      if (!sessions.has(sessionID)) {
-        sessions.set(sessionID, null);
-        load(sessionID);
-      }
-      const session = sessions.get(sessionID);
-      const now = System.Now();
-      if (!session) return undefined;
-      const status = statusOf(session, now);
-      const pill = pillOf(status, now, (at) => I18n.Date(at, "time"));
+      const pill = pillFor(props);
+      if (!pill) return undefined;
       return {
         icon: "waveform",
         label: pill.label,
         title: pill.title,
-        // Not in the pill's documented fields (the host shows `title` only as the menu's heading); `help` is the
-        // tooltip field of the host's other UI nodes, tried here for the hover.
-        help: pill.title,
         ...(pill.tone ? { tone: pill.tone } : {}),
+        // Used only by a host without renderMenu.
         rows: pill.rows.map((row, index) => ({ id: `row-${index}`, ...row })),
       };
+    },
+    // A pill has no tooltip, so its popover shows the full text, wrapped, and the times line by line.
+    renderMenu: (view: any, props: any) => {
+      changed.Version();
+      const pill = pillFor(props);
+      if (!pill) return null;
+      return view.Memo("menu", `${changed.Version()}:${pill.title}`, () =>
+        ui.col({ w: "full", pad: 8, gap: 8 }, [
+          ui.text(pill.title, { wrap: true, selectable: true }),
+          ...pill.rows.map((row) =>
+            ui.row({ gap: 8, align: "center" }, [ui.text(row.label, { color: "text-weak", grow: 1 }), ui.text(row.detail, { size: 12 })]),
+          ),
+        ]),
+      );
     },
   });
 });
