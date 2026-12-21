@@ -5,7 +5,7 @@ var DEFAULT_DURATION_MS = 30 * 60000;
 function statusOf(session, now) {
   const { warming } = session;
   if (warming.kind !== "warm")
-    return;
+    return { phase: "off", why: warming.kind };
   const lastSent = Math.max(session.activityAt, session.warmedAt ?? 0);
   const spent = session.warms ? { warms: session.warms } : {};
   const stopsAt = session.missedAt ?? session.activityAt + warming.durationMs;
@@ -22,6 +22,8 @@ var span = (ms) => {
 };
 var inWords = (ms) => ms < 60000 ? "in under a minute" : `in ${Math.ceil(ms / 60000)} min`;
 function pillOf(status, now, time) {
+  if (status.phase === "off")
+    return notWarmed(status.why);
   const spent = status.warms ? ` ${status.warms} warming request${status.warms === 1 ? "" : "s"} so far.` : "";
   const spentRow = status.warms ? [{ label: "Warming requests", detail: String(status.warms) }] : [];
   const gone = `the cache is gone around ${time(status.cacheUntil)} (${inWords(status.cacheUntil - now)}).`;
@@ -48,6 +50,18 @@ function pillOf(status, now, time) {
         rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)}` }, ...spentRow]
       };
   }
+}
+var WHY = {
+  off: "warming is off for this model",
+  outlives: "the cache outlives the warming window",
+  invalid: "the warming setting is invalid (see the OpenCode log)"
+};
+function notWarmed(why) {
+  return {
+    label: "Not warmed",
+    title: why === "off" ? "Cache warming is off for this session's model." : `This session's cache isn't warmed: ${WHY[why]}.`,
+    rows: [{ label: "Why", detail: WHY[why] }]
+  };
 }
 
 // src/gui/init.ts
@@ -94,9 +108,9 @@ module.exports = plugin.defineWindow((ctx) => {
       }
       const session = sessions.get(sessionID);
       const now = System.Now();
-      const status = session ? statusOf(session, now) : undefined;
-      if (!status)
+      if (!session)
         return;
+      const status = statusOf(session, now);
       const pill = pillOf(status, now, (at) => I18n.Date(at, "time"));
       return {
         icon: "waveform",

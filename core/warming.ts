@@ -61,17 +61,19 @@ export interface SessionWarming {
   readonly warms?: number;
 }
 
-export interface Status {
+export type Status = Timed | { readonly phase: "off"; readonly why: "off" | "outlives" | "invalid" };
+
+export interface Timed {
   readonly phase: "warming" | "cooling" | "cold";
   readonly stopsAt: number;
   readonly cacheUntil: number;
   readonly warms?: number;
 }
 
-/** Where a session's warming is now; undefined when it isn't warmed. */
-export function statusOf(session: SessionWarming, now: number): Status | undefined {
+/** Where a session's warming is now. */
+export function statusOf(session: SessionWarming, now: number): Status {
   const { warming } = session;
-  if (warming.kind !== "warm") return undefined;
+  if (warming.kind !== "warm") return { phase: "off", why: warming.kind };
   const lastSent = Math.max(session.activityAt, session.warmedAt ?? 0);
   const spent = session.warms ? { warms: session.warms } : {};
   const stopsAt = session.missedAt ?? session.activityAt + warming.durationMs;
@@ -100,6 +102,7 @@ export interface Pill {
 
 /** The pill for a status; `time` writes a clock time. */
 export function pillOf(status: Status, now: number, time: (epochMs: number) => string): Pill {
+  if (status.phase === "off") return notWarmed(status.why);
   const spent = status.warms ? ` ${status.warms} warming request${status.warms === 1 ? "" : "s"} so far.` : "";
   const spentRow = status.warms ? [{ label: "Warming requests", detail: String(status.warms) }] : [];
   const gone = `the cache is gone around ${time(status.cacheUntil)} (${inWords(status.cacheUntil - now)}).`;
@@ -126,4 +129,18 @@ export function pillOf(status: Status, now: number, time: (epochMs: number) => s
         rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)}` }, ...spentRow],
       };
   }
+}
+
+const WHY = {
+  off: "warming is off for this model",
+  outlives: "the cache outlives the warming window",
+  invalid: "the warming setting is invalid (see the OpenCode log)",
+} as const;
+
+function notWarmed(why: keyof typeof WHY): Pill {
+  return {
+    label: "Not warmed",
+    title: why === "off" ? "Cache warming is off for this session's model." : `This session's cache isn't warmed: ${WHY[why]}.`,
+    rows: [{ label: "Why", detail: WHY[why] }],
+  };
 }

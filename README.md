@@ -8,7 +8,9 @@ An OpenCode plugin with a desktop pill that shows whether the session's prompt c
 - **Cache 3m** (yellow): warming has stopped (30 minutes after the last request, or after a warming request missed
   the cache); the cache lives until its TTL runs out.
 - **Cache cold**: the cache has expired. The next request writes it again, and warming starts again with it.
-- No pill: warming is off for the session's model, or its cache outlives the warming window.
+- **Not warmed** (no colour): warming is off for the session's model, its cache outlives the warming window, or the
+  setting is invalid; the menu says which.
+- No pill: a subagent session, or no request yet since OpenCode started.
 
 OpenCode doesn't tell plugins about its warming, so the plugin follows the session's requests and applies the same
 rules: the model's `settings.cache.warming` and `cache.ttl`, the 30-minute window from the last request that isn't

@@ -64,9 +64,10 @@ describe("statusOf: where a session's warming is", () => {
     expect(statusOf({ warming: warm, activityAt: 0, warmedAt: at(4), missedAt: at(4) }, at(6))).toEqual({ phase: "cooling", stopsAt: at(4), cacheUntil: at(9) });
   });
 
-  test("no warming: nothing", () => {
-    expect(statusOf({ warming: { kind: "off" }, activityAt: 0 }, at(1))).toBeUndefined();
-    expect(statusOf({ warming: { kind: "outlives" }, activityAt: 0 }, at(1))).toBeUndefined();
+  test("no warming: says why", () => {
+    expect(statusOf({ warming: { kind: "off" }, activityAt: 0 }, at(1))).toEqual({ phase: "off", why: "off" });
+    expect(statusOf({ warming: { kind: "outlives" }, activityAt: 0 }, at(1))).toEqual({ phase: "off", why: "outlives" });
+    expect(statusOf({ warming: { kind: "invalid" }, activityAt: 0 }, at(1))).toEqual({ phase: "off", why: "invalid" });
   });
 });
 
@@ -126,5 +127,18 @@ describe("cacheUsage: what a response read from and wrote to the cache", () => {
   });
   test("nothing said: undefined, which never counts as a miss", () => {
     expect(cacheUsage('{"usage":{"prompt_tokens":10}}')).toBeUndefined();
+  });
+});
+
+describe("pillOf: not warmed", () => {
+  const time = (ms: number) => `t${ms / MIN}`;
+  test("says so, and why", () => {
+    expect(pillOf({ phase: "off", why: "off" }, 0, time)).toEqual({
+      label: "Not warmed",
+      title: "Cache warming is off for this session's model.",
+      rows: [{ label: "Why", detail: "warming is off for this model" }],
+    });
+    expect(pillOf({ phase: "off", why: "outlives" }, 0, time).rows).toEqual([{ label: "Why", detail: "the cache outlives the warming window" }]);
+    expect(pillOf({ phase: "off", why: "invalid" }, 0, time).rows).toEqual([{ label: "Why", detail: "the warming setting is invalid (see the OpenCode log)" }]);
   });
 });

@@ -53,8 +53,8 @@ module.exports = plugin.defineWindow((ctx: any) => {
       }
       const session = sessions.get(sessionID);
       const now = System.Now();
-      const status = session ? statusOf(session, now) : undefined;
-      if (!status) return undefined;
+      if (!session) return undefined;
+      const status = statusOf(session, now);
       const pill = pillOf(status, now, (at) => I18n.Date(at, "time"));
       return {
         icon: "waveform",
