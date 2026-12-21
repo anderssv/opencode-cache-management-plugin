@@ -9,7 +9,6 @@ declare const task: { spawn(fn: () => unknown): unknown; delay(seconds: number, 
 const plugin = require("@opencode/plugin");
 
 const RPC_ID = "cache-warming";
-const ICONS = { warming: "status-active", cooling: "warning", cold: "circle-ban-sign" } as const;
 
 module.exports = plugin.defineWindow((ctx: any) => {
   const { Server, System, I18n } = ctx.services;
@@ -58,7 +57,7 @@ module.exports = plugin.defineWindow((ctx: any) => {
       if (!status) return undefined;
       const pill = pillOf(status, now, (at) => I18n.Date(at, "time"));
       return {
-        icon: ICONS[status.phase],
+        icon: "waveform",
         label: pill.label,
         title: pill.title,
         ...(pill.tone ? { tone: pill.tone } : {}),

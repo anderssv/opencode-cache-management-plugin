@@ -53,7 +53,6 @@ function pillOf(status, now, time) {
 // src/gui/init.ts
 var plugin = require("@opencode/plugin");
 var RPC_ID = "cache-warming";
-var ICONS = { warming: "status-active", cooling: "warning", cold: "circle-ban-sign" };
 module.exports = plugin.defineWindow((ctx) => {
   const { Server, System, I18n } = ctx.services;
   const changed = ctx.CreateSignal();
@@ -100,7 +99,7 @@ module.exports = plugin.defineWindow((ctx) => {
         return;
       const pill = pillOf(status, now, (at) => I18n.Date(at, "time"));
       return {
-        icon: ICONS[status.phase],
+        icon: "waveform",
         label: pill.label,
         title: pill.title,
         ...pill.tone ? { tone: pill.tone } : {},
