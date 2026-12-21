@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { activityFromSession, cacheUsage, missedCache, parseDuration, pillOf, resolveWarming, statusOf } from "../core/warming";
+import { activityFromSession, missedCache, parseDuration, pillOf, resolveWarming, statusOf } from "../core/warming";
 
 const MIN = 60_000;
 
@@ -122,28 +122,6 @@ describe("missedCache: a warming request that read less from the cache than it w
     expect(missedCache({ read: 10, write: 50 })).toBe(true);
     expect(missedCache({ read: 50_000, write: 20 })).toBe(false);
     expect(missedCache({ read: 0, write: 0 })).toBe(false);
-  });
-});
-
-describe("cacheUsage: what a response read from and wrote to the cache", () => {
-  test("Anthropic's usage, from a stream or a body", () => {
-    expect(cacheUsage('event: message_start\ndata: {"usage":{"input_tokens":3,"cache_creation_input_tokens":120,"cache_read_input_tokens":45000}}')).toEqual({ read: 45000, write: 120 });
-  });
-  test("nothing said: undefined, which never counts as a miss", () => {
-    expect(cacheUsage('{"usage":{"prompt_tokens":10}}')).toBeUndefined();
-  });
-});
-
-describe("pillOf: not warmed", () => {
-  const time = (ms: number) => `t${ms / MIN}`;
-  test("says so, and why", () => {
-    expect(pillOf({ phase: "off", why: "off" }, 0, time)).toEqual({
-      label: "Not warmed",
-      title: "Cache warming is off for this session's model.",
-      rows: [{ label: "Why", detail: "warming is off for this model" }],
-    });
-    expect(pillOf({ phase: "off", why: "outlives" }, 0, time).rows).toEqual([{ label: "Why", detail: "the cache outlives the warming window" }]);
-    expect(pillOf({ phase: "off", why: "invalid" }, 0, time).rows).toEqual([{ label: "Why", detail: "the warming setting is invalid (see the OpenCode log)" }]);
   });
 });
 

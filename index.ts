@@ -1,6 +1,10 @@
 import { Plugin } from "@opencode/plugin";
-import { activityFromSession, cacheUsage, DEFAULT_PROMPT, missedCache, resolveWarming, type SessionWarming, type Warming, type WarmingSetting } from "./core/warming";
+import { activityFromSession, DEFAULT_PROMPT, missedCache, resolveWarming, type SessionWarming, type Warming, type WarmingSetting } from "./core/warming";
 import { CacheWarming } from "./rpc";
+import { usageLine, usageOf } from "./core/usage-log";
+import { appendFile, mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 
 interface Options {
   /** OpenCode's top-level `warming` setting, which a plugin can't read: copy it here if you use it. */
@@ -10,6 +14,8 @@ interface Options {
 type Tracked = SessionWarming & { readonly pendingWarm?: true };
 
 const MODEL_CACHE_MS = 60_000;
+/** One line per warming request, kept for analysing warming's cost and misses over time. */
+const LOG_FILE = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "opencode-cache-warming", "warming.jsonl");
 
 // Raised when what's kept changes, so a reload doesn't keep sessions read the old way.
 const STATE_VERSION = 2;
@@ -81,18 +87,22 @@ export default Plugin.define({
       const before = sessions.get(event.sessionID);
       if (before) set(event.sessionID, { ...before, warmedAt: Date.now(), warms: (before.warms ?? 0) + 1, pendingWarm: true });
     });
-    // A warming request that missed the cache stops OpenCode's warming; its usage is read from a copy of the response.
+    // A warming request's usage, read from a copy of the response: logged, and a miss stops OpenCode's warming.
     await ctx.session.hook("http.response", (event) => {
       const before = sessions.get(event.sessionID);
       if (event.kind !== "generate" || !before?.pendingWarm) return;
+      const { status } = event.response;
       const copy = event.response.clone();
-      void copy.text().then((body) => {
+      void copy.text().then(async (body) => {
         const now = sessions.get(event.sessionID);
         if (!now?.pendingWarm) return;
         const { pendingWarm: _done, ...rest } = now;
-        const usage = cacheUsage(body);
-        set(event.sessionID, { ...rest, ...(usage && missedCache(usage) ? { missedAt: now.warmedAt ?? Date.now() } : {}) });
-      }, () => undefined);
+        const usage = status < 400 ? usageOf(body) : undefined;
+        const missed = usage !== undefined && missedCache({ read: usage.cacheRead, write: usage.cacheWrite ?? 0 });
+        set(event.sessionID, { ...rest, ...(missed ? { missedAt: now.warmedAt ?? Date.now() } : {}) });
+        await mkdir(dirname(LOG_FILE), { recursive: true });
+        await appendFile(LOG_FILE, usageLine({ at: now.warmedAt ?? Date.now(), sessionID: event.sessionID, model: event.model, status, body }));
+      }).catch(() => undefined);
     });
 
     const controller = new AbortController();

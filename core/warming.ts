@@ -44,13 +44,6 @@ export function resolveWarming(cache: { readonly ttl?: string; readonly warming?
 /** OpenCode stops warming a session after a warming request that read less from the cache than it wrote. */
 export const missedCache = (cache: { readonly read: number; readonly write: number }) => cache.read < cache.write;
 
-/** The cache tokens in a response's usage (Anthropic's names); undefined when it doesn't say. */
-export function cacheUsage(body: string): { read: number; write: number } | undefined {
-  const read = body.match(/"cache_read_input_tokens"\s*:\s*(\d+)/);
-  const write = body.match(/"cache_creation_input_tokens"\s*:\s*(\d+)/);
-  return read || write ? { read: Number(read?.[1] ?? 0), write: Number(write?.[1] ?? 0) } : undefined;
-}
-
 export interface SessionWarming {
   readonly warming: Warming;
   /** When the latest request that wasn't warming was sent: the window counts from it. */

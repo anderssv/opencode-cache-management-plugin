@@ -26,6 +26,10 @@ The top-level `warming` setting can't be read by a plugin. If you use it, copy i
 { "package": "/path/to/opencode-cache-warming", "options": { "warming": { "duration": "1 hour" } } }
 ```
 
+Each warming request is logged as one JSON line in `~/.local/state/opencode-cache-warming/warming.jsonl`: when,
+session, provider and model, HTTP status, tokens (input, output, cache read and write) and whether it missed the
+cache. No prompt or response text. It is kept for analysing warming's cost over time; OpenCode's own log rotates.
+
 State is kept in memory; after a restart the pill shows again with the next request, as OpenCode's warming does.
 
 Tests: `bun test`. GUI bundle: `bun run build`.
