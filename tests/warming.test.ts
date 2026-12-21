@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cacheUsage, missedCache, parseDuration, pillOf, resolveWarming, statusOf } from "../core/warming";
+import { activityFromSession, cacheUsage, missedCache, parseDuration, pillOf, resolveWarming, statusOf } from "../core/warming";
 
 const MIN = 60_000;
 
@@ -140,5 +140,13 @@ describe("pillOf: not warmed", () => {
     });
     expect(pillOf({ phase: "off", why: "outlives" }, 0, time).rows).toEqual([{ label: "Why", detail: "the cache outlives the warming window" }]);
     expect(pillOf({ phase: "off", why: "invalid" }, 0, time).rows).toEqual([{ label: "Why", detail: "the warming setting is invalid (see the OpenCode log)" }]);
+  });
+});
+
+describe("activityFromSession: for a session seen before the plugin was, when its last request was sent", () => {
+  test("idle: about when it went idle; running: now; never run: unknown", () => {
+    expect(activityFromSession({ busy: 100, idle: 500 }, 900)).toBe(500);
+    expect(activityFromSession({ busy: 600, idle: 500 }, 900)).toBe(900);
+    expect(activityFromSession({}, 900)).toBeUndefined();
   });
 });

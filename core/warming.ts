@@ -144,3 +144,12 @@ function notWarmed(why: keyof typeof WHY): Pill {
     rows: [{ label: "Why", detail: WHY[why] }],
   };
 }
+
+/**
+ * A session's last request, from its busy and idle times, for a session whose requests the plugin didn't see (it
+ * was loaded after them). The last request was sent a little before the session went idle; while it runs, it's now.
+ */
+export function activityFromSession(time: { readonly busy?: number; readonly idle?: number }, now: number): number | undefined {
+  if (time.busy !== undefined && (time.idle === undefined || time.busy > time.idle)) return now;
+  return time.idle;
+}
