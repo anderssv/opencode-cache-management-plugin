@@ -174,6 +174,11 @@ sqlite3 -readonly ~/.local/share/opencode/opencode.db "select datetime(time_crea
 Tests: `mise exec bun -- bun test`, or `bun test`. The desktop bundle `gui/init.js` is committed; rebuild it with
 `bun run build` after changing `src/gui/` or `core/`.
 
+To see a UI change, `bun run render` builds the bundle and draws the pill, the side panel and the settings to
+`.render/*.png`, with the desktop app's own renderer (macOS): no window, made-up data, and its own data folder, so your
+app isn't touched. It fails if the plugin logs an error. The pill's popover isn't covered. It relies on flags that are
+in the app's `--help` but not in the plugin docs; set `OPENCODE_APP` if the app is elsewhere.
+
 ## License
 
 [MIT](LICENSE)

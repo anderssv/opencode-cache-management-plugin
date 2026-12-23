@@ -7,6 +7,7 @@
   "files": ["index.ts", "rpc.ts", "core/", "gui/", "README.md"],
   "scripts": {
     "test": "bun test",
+    "render": "bun run build && bun scripts/render.ts",
     "build": "bun build src/gui/init.ts --format=cjs --target=node --external @opencode/plugin --external @opencode/ui --outfile gui/init.js"
   },
   "author": "Anders Sveen <anders@f12.no>",
