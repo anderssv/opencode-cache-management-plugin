@@ -292,11 +292,11 @@ module.exports = plugin.defineWindow((ctx) => {
     keywords: "context input limit tokens model cap",
     render: (view) => settingRow(view, "limits", (current) => ui.col({ gap: 6, w: 320 }, [
       ...Object.entries(current.inputLimits).map(([pattern, tokens]) => ui.row({ key: `rule-${pattern}`, gap: 6, align: "center", w: "full" }, [
-        ui.button({ key: "pattern", label: pattern, size: "small", grow: 1, onPress: view.Handler(() => editPattern(pattern, tokens)) }),
-        ui.button({ key: "tokens", label: formatTokens(tokens), size: "small", onPress: view.Handler(() => editTokens(pattern, tokens)) }),
+        ui.button({ key: "pattern", text: pattern, size: "small", grow: 1, onPress: view.Handler(() => editPattern(pattern, tokens)) }),
+        ui.button({ key: "tokens", text: formatTokens(tokens), size: "small", onPress: view.Handler(() => editTokens(pattern, tokens)) }),
         ui.iconButton({ key: "remove", icon: "close-small", label: "Remove", help: "Remove", size: "small", onPress: view.Handler(() => saveRule(pattern, undefined)) })
       ])),
-      ui.button({ key: "add", label: "Add limit", icon: "plus-small", size: "small", onPress: view.Handler(addRule) })
+      ui.button({ key: "add", text: "Add limit", icon: "plus-small", size: "small", onPress: view.Handler(addRule) })
     ]))
   });
   const money = (value) => `$${value.toFixed(2)}`;
