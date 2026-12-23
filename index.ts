@@ -6,7 +6,9 @@ import { compactAt, contextTokens, decide, isBusy } from "./core/compaction";
 import { resumeCost } from "./core/resume";
 import { suggestionOf } from "./core/suggestion";
 import { settingsOf, type Settings } from "./core/settings";
+import { capped, type InputLimits } from "./core/limits";
 import { priceOf, statsOf, type Price, type ResumeLine } from "./core/stats";
+import { readFileSync } from "node:fs";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +16,8 @@ import { join } from "node:path";
 interface Options {
   /** Compact a large idle session when warming stops. `percent` is of the auto-compaction point; false turns it off. */
   readonly idleCompaction?: false | { readonly percent?: number };
+  /** Cap models' input limits by "provider/model" pattern, such as `{ "*\/opus-*": 300000 }`. */
+  readonly inputLimits?: InputLimits;
 }
 
 type Model = { readonly providerID: string; readonly id: string };
@@ -36,14 +40,14 @@ const STATS_DAYS = 14;
 const IDLE_DELAY_MS = 5_000;
 
 // Raised when what's kept changes, so a reload doesn't keep sessions read the old way.
-const STATE_VERSION = 5;
+const STATE_VERSION = 6;
 
 // OpenCode loads the plugin once per location; the hooks fire in one copy and the pill may ask another, so the
 // sessions are kept once per process.
 type Timer = ReturnType<typeof setTimeout>;
-type Shared = { version: number; sessions: Map<string, Tracked>; topLevel: Map<string, boolean>; timers: Map<string, Timer>; pauses: Map<string, Pause> };
+type Shared = { version: number; sessions: Map<string, Tracked>; topLevel: Map<string, boolean>; timers: Map<string, Timer>; pauses: Map<string, Pause>; reloads: Set<() => Promise<void>> };
 const holder = globalThis as { __cacheManagement?: Shared };
-if (holder.__cacheManagement?.version !== STATE_VERSION) holder.__cacheManagement = { version: STATE_VERSION, sessions: new Map(), topLevel: new Map(), timers: new Map(), pauses: new Map() };
+if (holder.__cacheManagement?.version !== STATE_VERSION) holder.__cacheManagement = { version: STATE_VERSION, sessions: new Map(), topLevel: new Map(), timers: new Map(), pauses: new Map(), reloads: new Set() };
 const shared = holder.__cacheManagement;
 
 // Follows each top-level session's requests the way OpenCode's warming does, without changing them, and tells the
@@ -52,10 +56,10 @@ export default Plugin.define({
   id: "cache-management",
   async setup(ctx) {
     const options = (ctx.options ?? {}) as Options;
-    const { sessions, topLevel, timers, pauses } = shared;
+    const { sessions, topLevel, timers, pauses, reloads } = shared;
     // Read from the file each time, so a change applies to compactions already waiting and in every location.
     const saved = async (): Promise<Partial<Settings>> => readFile(SETTINGS_FILE, "utf8").then((text) => JSON.parse(text) as Partial<Settings>).catch(() => ({}));
-    const settings = async () => settingsOf(options.idleCompaction, await saved());
+    const settings = async () => settingsOf(options.idleCompaction, await saved(), options.inputLimits);
     const ownTimers = new Set<Timer>();
 
     type ModelInfo = { providerID: string; id: string; settings?: { cache?: unknown }; limit?: { context?: number; input?: number }; cost?: Parameters<typeof priceOf>[0] };
@@ -67,6 +71,30 @@ export default Plugin.define({
       if (list.length === 0) models = undefined;
       return list;
     };
+    // The model list's transform can't wait, so it reads the settings synchronously.
+    const limitsNow = () => {
+      let file: Partial<Settings> = {};
+      try {
+        file = JSON.parse(readFileSync(SETTINGS_FILE, "utf8")) as Partial<Settings>;
+      } catch {}
+      return settingsOf(options.idleCompaction, file, options.inputLimits).inputLimits;
+    };
+    await ctx.model.transform((editor) => {
+      const limits = limitsNow();
+      for (const model of editor.list()) {
+        const cap = capped(model, limits);
+        if (cap === undefined) continue;
+        editor.update(model.providerID, model.id, (draft) => {
+          draft.limit.input = cap;
+        });
+      }
+    });
+    // Each location has its own model list: a change in the app reloads them all.
+    const reload = async () => {
+      models = undefined;
+      await ctx.model.reload();
+    };
+    reloads.add(reload);
     const infoOf = async (model: Model) => (await allModels()).find((m) => m.providerID === model.providerID && m.id === model.id);
     const append = async (file: string, line: string) => {
       await mkdir(LOG_DIR, { recursive: true });
@@ -122,10 +150,11 @@ export default Plugin.define({
       settings: async (input) => {
         const change = input as Partial<Settings>;
         if (Object.keys(change).length === 0) return settings();
-        const next = settingsOf(options.idleCompaction, { ...(await saved()), ...change });
+        // Only what was set in the app is saved, so the config still decides the rest.
         await mkdir(LOG_DIR, { recursive: true });
-        await writeFile(SETTINGS_FILE, JSON.stringify(next) + "\n");
-        return next;
+        await writeFile(SETTINGS_FILE, JSON.stringify({ ...(await saved()), ...change }) + "\n");
+        if (change.inputLimits) await Promise.all([...reloads].map((each) => each().catch(() => undefined)));
+        return settings();
       },
     });
     // A session whose requests came before the plugin loaded: its model and last request from the session itself.
@@ -263,6 +292,7 @@ export default Plugin.define({
 
     return () => {
       controller.abort();
+      reloads.delete(reload);
       for (const timer of ownTimers) clearTimeout(timer);
     };
   },

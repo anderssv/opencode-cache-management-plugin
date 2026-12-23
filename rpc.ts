@@ -38,8 +38,8 @@ export const CacheWarming = Rpc.define({
       output: { type: "object", properties: { stats: { type: "object" }, percent: { type: "number" }, suggestion: { type: "object" } }, additionalProperties: false },
     },
     settings: {
-      input: { type: "object", properties: { enabled: { type: "boolean" }, percent: { type: "number" } }, additionalProperties: false },
-      output: { type: "object", properties: { enabled: { type: "boolean" }, percent: { type: "number" } }, additionalProperties: false },
+      input: { type: "object", properties: { enabled: { type: "boolean" }, percent: { type: "number" }, inputLimits: { type: "object" } }, additionalProperties: false },
+      output: { type: "object", properties: { enabled: { type: "boolean" }, percent: { type: "number" }, inputLimits: { type: "object" } }, additionalProperties: false },
     },
   },
   events: {

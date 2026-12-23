@@ -123,6 +123,21 @@ function gapShapes(days, width, height) {
   return [...gaps, { kind: "polyline", color: "text-base", width: 1.5, points: saved }, { kind: "polyline", color: "text-weak", width: 1.5, points: spent }];
 }
 
+// core/limits.ts
+var UNITS = { "": 1, k: 1000, m: 1e6 };
+function parseLimits(text) {
+  const entries = [];
+  for (const part of text.split(",").filter((p) => p.trim())) {
+    const match = part.match(/^\s*([^=\s]+\/[^=\s]+)\s*=\s*(\d+)\s*([km]?)\s*$/i);
+    const tokens = match ? Number(match[2]) * UNITS[match[3].toLowerCase()] : 0;
+    if (!tokens)
+      return;
+    entries.push([match[1], tokens]);
+  }
+  return Object.fromEntries(entries);
+}
+var formatLimits = (limits) => Object.entries(limits).map(([pattern, tokens]) => `${pattern}=${tokens % 1000 ? tokens : `${tokens / 1000}k`}`).join(", ");
+
 // core/suggestion.ts
 var ENOUGH = 20;
 var SETTLED_MS = 3 * 86400000;
@@ -179,12 +194,16 @@ module.exports = plugin.defineWindow((ctx) => {
   let settings;
   let settingsAt = 0;
   let dragged;
+  const limitsEditor = ctx.CreateEditor("");
+  let limitsInvalid = false;
   const callSettings = (change) => task.spawn(async () => {
     const res = await Server.RpcAsync(RPC_ID, "settings", change);
     if (!res.ok)
       return;
     settings = res.json?.output;
     dragged = undefined;
+    if (settings && !limitsEditor.Focused())
+      limitsEditor.SetText(formatLimits(settings.inputLimits));
     performanceAt = 0;
     changed.Fire();
   });
@@ -231,6 +250,28 @@ module.exports = plugin.defineWindow((ctx) => {
         ui.text(`${percent}% · ${Math.round(255 * percent / 100)}k on a 300k model`, { size: 12, color: "text-weak" })
       ]);
     })
+  });
+  const saveLimits = () => {
+    const limits = parseLimits(limitsEditor.Text());
+    limitsInvalid = !limits;
+    changed.Fire();
+    if (limits && settings && formatLimits(limits) !== formatLimits(settings.inputLimits))
+      callSettings({ inputLimits: limits });
+  };
+  limitsEditor.Submitted.Connect(saveLimits);
+  limitsEditor.FocusChanged.Connect((focused) => {
+    if (!focused)
+      saveLimits();
+  });
+  ctx.AddSetting({
+    id: "input-limits",
+    title: "Input limits",
+    description: "Compact models sooner: pattern=tokens, separated by commas. * matches anything, as in */claude-opus-*=300k",
+    keywords: "context input limit tokens model cap",
+    render: (view) => settingRow(view, "limits", () => ui.col({ gap: 4, w: 260 }, [
+      ui.field({ key: "limits", editor: limitsEditor, placeholder: "*/claude-opus-*=300k", invalid: limitsInvalid, mono: true }),
+      ...limitsInvalid ? [ui.text("Not saved. Write provider/model=tokens, e.g. */claude-opus-*=300k", { size: 12, color: "text-weak", wrap: true })] : []
+    ]))
   });
   const money = (value) => `$${value.toFixed(2)}`;
   const line = (label, detail) => ui.row({ gap: 8, align: "center", w: "full" }, [ui.text(label, { size: 12, color: "text-weak", grow: 1 }), ui.text(detail, { size: 12 })]);

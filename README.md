@@ -6,7 +6,8 @@ session down:
 - a **pill** above the composer: is the cache being [warmed](https://opencode.ai/docs/warming/), how long it lasts,
   and about what the next request costs;
 - a **side panel** with every open session, and a chart of what warming and compaction have saved and cost;
-- **idle compaction**: a large session is compacted when warming stops, while its cache is still alive.
+- **idle compaction**: a large session is compacted when warming stops, while its cache is still alive;
+- **input limits**: cap the context of models by pattern, so they are compacted sooner.
 
 ## Getting started
 
@@ -85,15 +86,38 @@ The side panel suggests a change once there are 20 compactions at the current th
 10 points lower if you came back to 80% or more and several idle sessions were just under, 10 points higher if you came
 back to fewer than 40%. It never changes the setting itself.
 
-## Configuration
+## Input limits
 
-One plugin option, optional:
+A larger context costs more on every request, and much more when its cache has expired. OpenCode only lets you set
+limits one model at a time; here a pattern caps every model it matches, also new versions, so their sessions are
+compacted sooner. Nothing is capped unless you set it.
 
-```json
-{ "package": "/path/to/opencode-cache-management-plugin", "options": { "idleCompaction": { "percent": 60 } } }
+Set it under **Settings › Extensions**, as `pattern=tokens` separated by commas:
+
+```
+*/claude-opus-*=300k, github-copilot/*=400k
 ```
 
-`idleCompaction` is the default threshold, or `false` to turn it off. What is set in the app wins.
+- A pattern is `provider/model`, where `*` is anything: `*/` means every provider.
+- The model's name may be matched from any of its words: `opus-*` matches `claude-opus-5.6`.
+- A cap only lowers a limit. If several patterns match, the smallest wins.
+- OpenCode compacts at about 85% of the limit, so 300k means about 255k.
+
+## Configuration
+
+Plugin options, all optional:
+
+```json
+{
+  "package": "/path/to/opencode-cache-management-plugin",
+  "options": { "idleCompaction": { "percent": 60 }, "inputLimits": { "*/claude-opus-*": 300000 } }
+}
+```
+
+- `idleCompaction`: the default threshold, or `false` to turn it off.
+- `inputLimits`: the default input limits, see [Input limits](#input-limits).
+
+What is set in the app wins.
 
 ## How it works
 

@@ -3,6 +3,7 @@
 import { panelRows, type PanelRow } from "../../core/panel";
 import type { Stats } from "../../core/stats";
 import { gapShapes } from "../../core/chart";
+import { formatLimits, parseLimits, type InputLimits } from "../../core/limits";
 import type { ResumeCost } from "../../core/resume";
 import { ENOUGH, type Suggestion } from "../../core/suggestion";
 import { pillOf, statusOf, type SessionWarming } from "../../core/warming";
@@ -66,16 +67,20 @@ module.exports = plugin.defineWindow((ctx: any) => {
     });
   };
 
-  // Idle compaction's settings, shown under Settings › Extensions. `dragged` is the slider before it is let go.
-  let settings: { enabled: boolean; percent: number } | undefined;
+  // The plugin's settings, shown under Settings › Extensions. `dragged` is the slider before it is let go.
+  type Settings = { enabled: boolean; percent: number; inputLimits: InputLimits };
+  let settings: Settings | undefined;
   let settingsAt = 0;
   let dragged: number | undefined;
-  const callSettings = (change: { enabled?: boolean; percent?: number }) =>
+  const limitsEditor = ctx.CreateEditor("");
+  let limitsInvalid = false;
+  const callSettings = (change: Partial<Settings>) =>
     task.spawn(async () => {
       const res = await Server.RpcAsync(RPC_ID, "settings", change);
       if (!res.ok) return;
       settings = res.json?.output;
       dragged = undefined;
+      if (settings && !limitsEditor.Focused()) limitsEditor.SetText(formatLimits(settings.inputLimits));
       performanceAt = 0;
       changed.Fire();
     });
@@ -84,7 +89,7 @@ module.exports = plugin.defineWindow((ctx: any) => {
     settingsAt = System.Now();
     callSettings({});
   };
-  const settingRow = (view: any, key: string, control: (current: { enabled: boolean; percent: number }) => unknown) => {
+  const settingRow = (view: any, key: string, control: (current: Settings) => unknown) => {
     changed.Version();
     loadSettings();
     return view.Memo(key, `${changed.Version()}`, () => (settings ? control(settings) : ui.text("Loading…", { size: 12, color: "text-weak" })));
@@ -126,6 +131,32 @@ module.exports = plugin.defineWindow((ctx: any) => {
           ui.text(`${percent}% · ${Math.round((255 * percent) / 100)}k on a 300k model`, { size: 12, color: "text-weak" }),
         ]);
       }),
+  });
+
+  // Saved on Enter and on leaving the field; text that can't be read is kept, marked, and not saved.
+  const saveLimits = () => {
+    const limits = parseLimits(limitsEditor.Text());
+    limitsInvalid = !limits;
+    changed.Fire();
+    if (limits && settings && formatLimits(limits) !== formatLimits(settings.inputLimits)) callSettings({ inputLimits: limits });
+  };
+  limitsEditor.Submitted.Connect(saveLimits);
+  limitsEditor.FocusChanged.Connect((focused: boolean) => {
+    if (!focused) saveLimits();
+  });
+
+  ctx.AddSetting({
+    id: "input-limits",
+    title: "Input limits",
+    description: "Compact models sooner: pattern=tokens, separated by commas. * matches anything, as in */claude-opus-*=300k",
+    keywords: "context input limit tokens model cap",
+    render: (view: any) =>
+      settingRow(view, "limits", () =>
+        ui.col({ gap: 4, w: 260 }, [
+          ui.field({ key: "limits", editor: limitsEditor, placeholder: "*/claude-opus-*=300k", invalid: limitsInvalid, mono: true }),
+          ...(limitsInvalid ? [ui.text("Not saved. Write provider/model=tokens, e.g. */claude-opus-*=300k", { size: 12, color: "text-weak", wrap: true })] : []),
+        ]),
+      ),
   });
 
   const money = (value: number) => `$${value.toFixed(2)}`;
