@@ -27,7 +27,7 @@ const session = {
 
 /** What the desktop pill reads: a session's warming, and when it changes. */
 export const CacheWarming = Rpc.define({
-  id: "cache-warming",
+  id: "cache-management",
   methods: {
     session: {
       input: { type: "object", properties: { sessionID: { type: "string" } }, required: ["sessionID"], additionalProperties: false },

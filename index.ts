@@ -24,7 +24,7 @@ type Pause = { readonly gapMs: number; readonly warmed: boolean };
 
 const MODEL_CACHE_MS = 60_000;
 /** One line per warming request, kept for analysing warming's cost and misses over time. */
-const LOG_DIR = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "opencode-cache-warming");
+const LOG_DIR = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "opencode-cache-management");
 const LOG_FILE = join(LOG_DIR, "warming.jsonl");
 /** One line per idle session looked at, compacted or not, for tuning the threshold. */
 const COMPACTION_LOG_FILE = join(LOG_DIR, "compaction.jsonl");
@@ -44,14 +44,14 @@ const STATE_VERSION = 4;
 // sessions are kept once per process.
 type Timer = ReturnType<typeof setTimeout>;
 type Shared = { version: number; sessions: Map<string, Tracked>; topLevel: Map<string, boolean>; timers: Map<string, Timer>; pauses: Map<string, Pause> };
-const holder = globalThis as { __cacheWarming?: Shared };
-if (holder.__cacheWarming?.version !== STATE_VERSION) holder.__cacheWarming = { version: STATE_VERSION, sessions: new Map(), topLevel: new Map(), timers: new Map(), pauses: new Map() };
-const shared = holder.__cacheWarming;
+const holder = globalThis as { __cacheManagement?: Shared };
+if (holder.__cacheManagement?.version !== STATE_VERSION) holder.__cacheManagement = { version: STATE_VERSION, sessions: new Map(), topLevel: new Map(), timers: new Map(), pauses: new Map() };
+const shared = holder.__cacheManagement;
 
 // Follows each top-level session's requests the way OpenCode's warming does, without changing them, and tells the
 // desktop pill and panel. Kept in memory: OpenCode's own warming schedule doesn't survive a restart either.
 export default Plugin.define({
-  id: "cache-warming",
+  id: "cache-management",
   async setup(ctx) {
     const options = (ctx.options ?? {}) as Options;
     const prompt = (typeof options.warming === "object" && options.warming.prompt) || DEFAULT_PROMPT;
@@ -172,7 +172,7 @@ export default Plugin.define({
       if (warming.kind !== "warm") return;
       const timer = setTimeout(() => {
         ownTimers.delete(timer);
-        void compactIdle(sessionID, model).catch((error) => console.error("cache-warming: idle compaction failed", error));
+        void compactIdle(sessionID, model).catch((error) => console.error("cache-management: idle compaction failed", error));
       }, warming.durationMs + IDLE_DELAY_MS);
       timers.set(sessionID, timer);
       ownTimers.add(timer);

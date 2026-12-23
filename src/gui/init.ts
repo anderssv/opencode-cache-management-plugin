@@ -14,7 +14,7 @@ declare const task: { spawn(fn: () => unknown): unknown; delay(seconds: number, 
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
 
-const RPC_ID = "cache-warming";
+const RPC_ID = "cache-management";
 
 module.exports = plugin.defineWindow((ctx: any) => {
   const { Server, System, I18n, Sessions, Tabs } = ctx.services;
@@ -262,7 +262,7 @@ module.exports = plugin.defineWindow((ctx: any) => {
 
   ctx.AddPanel({
     id: "sessions",
-    title: "Cache warming",
+    title: "Cache management",
     icon: "waveform",
     description: "Cache warming status and times for every open session, and what warming and compaction saved",
     render: (view: any, props: any) =>

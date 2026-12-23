@@ -124,7 +124,7 @@ var SETTLED_MS = 3 * 86400000;
 // src/gui/init.ts
 var plugin = require("@opencode/plugin");
 var ui = require("@opencode/ui");
-var RPC_ID = "cache-warming";
+var RPC_ID = "cache-management";
 module.exports = plugin.defineWindow((ctx) => {
   const { Server, System, I18n, Sessions, Tabs } = ctx.services;
   const changed = ctx.CreateSignal();
@@ -342,7 +342,7 @@ module.exports = plugin.defineWindow((ctx) => {
   ]);
   ctx.AddPanel({
     id: "sessions",
-    title: "Cache warming",
+    title: "Cache management",
     icon: "waveform",
     description: "Cache warming status and times for every open session, and what warming and compaction saved",
     render: (view, props) => view.Memo("sessions", `${changed.Version()}:${props.sessionId}`, () => {

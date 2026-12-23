@@ -1,5 +1,5 @@
-id = "cache-warming"
-name = "Cache warming"
+id = "cache-management"
+name = "Cache management"
 version = "0.2.0"
 contract = "1.22"
 description = "Prompt cache status for each session in a pill and a side panel, what warming and compaction save, and compaction of large idle sessions"

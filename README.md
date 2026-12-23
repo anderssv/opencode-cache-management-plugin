@@ -46,7 +46,7 @@ Subagent sessions aren't warmed and get no pill, and neither does a session that
 
 ## The side panel
 
-**Cache warming** lists the sessions open in tabs with their status and times, the one about to lose its cache first.
+**Cache management** lists the sessions open in tabs with their status and times, the one about to lose its cache first.
 Clicking a session opens it.
 
 Below them, a chart shows what was saved and spent per day over the last 14 days. The gap between the lines is the
@@ -116,7 +116,7 @@ request.
 
 ## Logs
 
-The plugin keeps these in `~/.local/state/opencode-cache-warming/`. They hold no prompt or response text.
+The plugin keeps these in `~/.local/state/opencode-cache-management/`. They hold no prompt or response text.
 
 | File | Contents |
 | --- | --- |
