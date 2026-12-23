@@ -33,6 +33,22 @@ Each warming request is logged as one JSON line in `~/.local/state/opencode-cach
 session, provider and model, HTTP status, tokens (input, output, cache read and write) and whether it missed the
 cache. No prompt or response text. It is kept for analysing warming's cost over time; OpenCode's own log rotates.
 
+## Idle compaction
+
+When warming stops for a session, and its context is over 60% of the size where OpenCode auto-compacts, the plugin
+compacts it. The cache is still warm then, so this is far cheaper than after it has expired, and coming back writes
+only the summary to the cache.
+
+It skips a session that is still running (an open question, a long command), was already compacted, or whose cache
+is cold or was never warmed. Each look is logged to `compaction.jsonl` next to `warming.jsonl`, for tuning.
+
+```json
+{ "package": "/path/to/opencode-cache-warming", "options": { "idleCompaction": { "percent": 60 } } }
+```
+
+`"idleCompaction": false` turns it off. The auto-compaction point assumes OpenCode's default `compaction.buffer`.
+A restart drops pending compactions.
+
 State is kept in memory; after a restart the pill shows again with the next request, as OpenCode's warming does.
 
 Tests: `bun test`. GUI bundle: `bun run build`.
