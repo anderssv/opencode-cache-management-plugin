@@ -1,6 +1,8 @@
 // Mirrors OpenCode's built-in session warming (https://opencode.ai/docs/warming/), which a plugin can't ask about:
 // the same settings and timing, so the pill can say when warming stops and when the cache expires.
 
+import type { ResumeCost } from "./resume";
+
 const UNITS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
 const WORDS: [RegExp, string][] = [[/^millis?(econds?)?$/, "ms"], [/^sec(ond)?s?$/, "s"], [/^min(ute)?s?$/, "m"], [/^hours?$/, "h"], [/^days?$/, "d"]];
 
@@ -98,9 +100,12 @@ export interface Pill {
   readonly rows: readonly { readonly label: string; readonly detail: string }[];
 }
 
+const dollars = (value: number) => (value < 0.01 ? "under $0.01" : `≈$${value.toFixed(2)}`);
+
 /** The pill for a status; `time` writes a clock time. */
-export function pillOf(status: Status, now: number, time: (epochMs: number) => string): Pill {
+export function pillOf(status: Status, now: number, time: (epochMs: number) => string, resume?: ResumeCost): Pill {
   if (status.phase === "off") return notWarmed(status.why);
+  const prices = resume ? [{ label: "Resume now", detail: dollars(resume.warm) }, { label: "After it expires", detail: dollars(resume.cold) }] : [];
   const spent = status.warms ? ` ${status.warms} warming request${status.warms === 1 ? "" : "s"} so far.` : "";
   const spentRow = status.warms ? [{ label: "Warming requests", detail: String(status.warms) }] : [];
   const gone = `the cache is gone around ${time(status.cacheUntil)} (${inWords(status.cacheUntil - now)}).`;
@@ -111,22 +116,22 @@ export function pillOf(status: Status, now: number, time: (epochMs: number) => s
         label: `Warm ${span(status.cacheUntil - now)}`,
         tone: "success",
         title: `Cache warming is on. Warming stops at ${time(status.stopsAt)} (${inWords(status.stopsAt - now)}); ${gone}${spent}`,
-        rows: [{ label: "Warming stops", detail: `${time(status.stopsAt)} · ${inWords(status.stopsAt - now)}` }, expires, ...spentRow],
+        rows: [{ label: "Warming stops", detail: `${time(status.stopsAt)} · ${inWords(status.stopsAt - now)}` }, expires, ...spentRow, ...prices],
       };
     case "cooling":
       return {
         label: `Cache ${span(status.cacheUntil - now)}`,
         tone: "warning",
         title: `Warming stopped at ${time(status.stopsAt)}; ${gone}${spent}`,
-        rows: [{ label: "Warming stopped", detail: time(status.stopsAt) }, expires, ...spentRow],
+        rows: [{ label: "Warming stopped", detail: time(status.stopsAt) }, expires, ...spentRow, ...prices],
       };
     case "cold": {
       const since = now - status.cacheUntil;
       const ago = since < 60_000 ? "under a minute ago" : since > DAYS_AFTER_MS ? `${days(since)} days ago` : `${Math.floor(since / 60_000)} min ago`;
       return {
-        label: `Cold ${span(since, Math.floor)} ago`,
+        label: resume ? `Cold · ${dollars(resume.cold)} to resume` : `Cold ${span(since, Math.floor)} ago`,
         title: `The cache expired around ${time(status.cacheUntil)} (${ago}). The next request writes it again; warming starts again with it.${spent}`,
-        rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)} · ${ago}` }, ...spentRow],
+        rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)} · ${ago}` }, ...spentRow, ...(resume ? [{ label: "To resume", detail: dollars(resume.cold) }] : [])],
       };
     }
   }

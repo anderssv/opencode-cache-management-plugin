@@ -1,66 +1,133 @@
-# opencode-cache-warming-pill
+# opencode-cache-management-plugin
 
-An OpenCode plugin with a desktop pill that shows whether the session's prompt cache is being
-[warmed](https://opencode.ai/docs/warming/), and how long until warming stops and the cache expires.
+An OpenCode plugin that shows what is happening to each session's prompt cache, and keeps the cost of coming back to a
+session down:
 
-Warming is part of OpenCode and **off by default**; this plugin doesn't turn it on. Without it the pill says
-**Not warmed** and idle compaction does nothing. Turn it on for a provider or a model in your OpenCode config:
+- a **pill** above the composer: is the cache being [warmed](https://opencode.ai/docs/warming/), how long it lasts,
+  and about what the next request costs;
+- a **side panel** with every open session, and a chart of what warming and compaction have saved and cost;
+- **idle compaction**: a large session is compacted when warming stops, while its cache is still alive.
 
-```json
-{ "providers": { "github-copilot": { "settings": { "cache": { "warming": true } } } } }
+## Getting started
+
+```bash
+git clone https://github.com/anderssv/opencode-cache-management-plugin.git
+cd opencode-cache-management-plugin
+bun install
 ```
 
-See [OpenCode's warming docs](https://opencode.ai/docs/warming/) for timing, per-model settings and costs.
-
-- **Warm 23m** (green): warming is on; the cache is expected to last 23 more minutes. The menu says when warming
-  stops, when the cache expires and how many warming requests were sent.
-- **Cache 3m** (yellow): warming has stopped (30 minutes after the last request, or after a warming request missed
-  the cache); the cache lives until its TTL runs out.
-- **Cold 12m ago**: the cache expired 12 minutes ago. The next request writes it again, and warming starts again with it.
-- **Not warmed** (no colour): warming is off for the session's model, its cache outlives the warming window, or the
-  setting is invalid; the menu says which.
-- No pill: a subagent session, or one that has never run a request.
-
-For a session whose last request came before the plugin was loaded, that request's time is taken from when the session
-last went idle, a little after it was sent.
-
-The **Cache warming** side panel lists every open session with its status and times, the one about to lose its cache
-first. Clicking a session opens it.
-
-OpenCode doesn't tell plugins about its warming, so the plugin follows the session's requests and applies the same
-rules: the model's `settings.cache.warming` and `cache.ttl`, the 30-minute window from the last request that isn't
-warming, the interval (90% of the TTL, or 4 minutes), and the stop after a warming request that read less from the
-cache than it wrote (read from Anthropic's usage fields). Subagent sessions aren't warmed and get no pill.
-
-The top-level `warming` setting can't be read by a plugin. If you use it, copy it into the plugin's options:
+Add the plugin to your OpenCode config, and turn warming on. Warming is part of OpenCode and **off by default**; the
+plugin doesn't turn it on. Without it the pill says **Not warmed** and idle compaction does nothing.
 
 ```json
-{ "package": "/path/to/opencode-cache-warming", "options": { "warming": { "duration": "1 hour" } } }
+{
+  "plugins": [{ "package": "/path/to/opencode-cache-management-plugin" }],
+  "providers": { "github-copilot": { "settings": { "cache": { "warming": true } } } }
+}
 ```
 
-Each warming request is logged as one JSON line in `~/.local/state/opencode-cache-warming/warming.jsonl`: when,
-session, provider and model, HTTP status, tokens (input, output, cache read and write) and whether it missed the
-cache. No prompt or response text. It is kept for analysing warming's cost over time; OpenCode's own log rotates.
+Enable it in the desktop app if it asks. See [OpenCode's warming docs](https://opencode.ai/docs/warming/) for timing,
+per-model settings and costs.
+
+## The pill
+
+| Pill | Meaning |
+| --- | --- |
+| **Warm 23m** (green) | Warming is on; the cache should last 23 more minutes |
+| **Cache 3m** (yellow) | Warming has stopped, 30 minutes after the last request or after a warming request missed the cache; the cache lives until its TTL runs out |
+| **Cold · ≈$1.20 to resume** | The cache has expired; the next request writes it again, and warming starts again. Without a price it says how long ago: **Cold 12m ago** |
+| **Not warmed** | Warming is off for the model, the cache outlives the warming window, or the setting is invalid |
+
+Click it for the details: when warming stops, when the cache expires, how many warming requests were sent, and what the
+next request costs now and after the cache has expired. Costs are estimates for reading or writing the context at the
+model's list price, and are left out right after a compaction.
+
+Subagent sessions aren't warmed and get no pill, and neither does a session that has never run a request.
+
+## The side panel
+
+**Cache warming** lists the sessions open in tabs with their status and times, the one about to lose its cache first.
+Clicking a session opens it.
+
+Below them, a chart shows what was saved and spent per day over the last 14 days. The gap between the lines is the
+difference: green where warming and compaction save more than they cost, red where they cost more. Under it are the net
+amount, the pauses that hit or rewrote the cache, what warming cost, and how idle compaction did.
+
+The savings are estimates at list prices, compared with writing the whole context again after each pause.
 
 ## Idle compaction
 
-When warming stops for a session, and its context is over 60% of the size where OpenCode auto-compacts, the plugin
-compacts it. The cache is still warm then, so this is far cheaper than after it has expired, and coming back writes
-only the summary to the cache.
+When warming stops for a session and its context is over the threshold, the plugin compacts it. The cache is still
+alive then, so this is far cheaper than after it has expired, and coming back writes only the summary to the cache.
 
-It skips a session that is still running (an open question, a long command), was already compacted, or whose cache
-is cold or was never warmed. Each look is logged to `compaction.jsonl` next to `warming.jsonl`, for tuning.
+It skips a session that is small, still running (an open question, a long command), already compacted, or whose cache
+is cold or was never warmed. Compactions waiting to happen are dropped if OpenCode restarts.
+
+### Settings
+
+Turn it on or off and set the threshold under **Settings › Extensions** in the desktop app:
+
+![The idle compaction settings under Settings › Extensions](docs/settings.jpg)
+
+The threshold is a share of the point where OpenCode compacts by itself: 85% of the model's input limit, assuming the
+default `compaction.buffer`. With a 300k limit, 50% is 128k, 60% (the default) is 153k and 70% is 179k.
+
+### Choosing a threshold
+
+- **Lower it** if you come back to most compacted sessions without missing any detail, and many idle sessions are just
+  under it.
+- **Raise it** if a summary lost something you needed, or you seldom come back to compacted sessions.
+
+The side panel suggests a change once there are 20 compactions at the current threshold, each at least three days old:
+10 points lower if you came back to 80% or more and several idle sessions were just under, 10 points higher if you came
+back to fewer than 40%. It never changes the setting itself.
+
+## Configuration
+
+Plugin options, all optional:
 
 ```json
-{ "package": "/path/to/opencode-cache-warming", "options": { "idleCompaction": { "percent": 60 } } }
+{
+  "package": "/path/to/opencode-cache-management-plugin",
+  "options": {
+    "idleCompaction": { "percent": 60 },
+    "warming": { "duration": "1 hour" }
+  }
+}
 ```
 
-`"idleCompaction": false` turns it off. The auto-compaction point assumes OpenCode's default `compaction.buffer`.
-A restart drops pending compactions.
+- `idleCompaction`: the default threshold, or `false` to turn it off. What is set in the app wins.
+- `warming`: a plugin can't read OpenCode's top-level `warming` setting. If you use it, copy it here. Settings on a
+  provider or model are read without this.
 
-### Checking the numbers
+## How it works
 
-The logs are in `~/.local/state/opencode-cache-warming/`. How the idle sessions were decided:
+OpenCode doesn't tell plugins about its warming, so the plugin follows each session's requests and applies the same
+rules:
+
+- the model's `settings.cache.warming` and `cache.ttl` (5 minutes if unset);
+- a warming window of 30 minutes by default, counted from the last request that isn't a warming request;
+- a warming request every 4 minutes, or at 90% of the TTL if one is set;
+- no more warming after a request that read less from the cache than it wrote.
+
+For a session whose last request came before the plugin was loaded, the time is taken from when the session last went
+idle, so the countdown can be slightly generous. After a restart, the plugin follows a session again from its next
+request.
+
+## Logs
+
+The plugin keeps these in `~/.local/state/opencode-cache-warming/`. They hold no prompt or response text.
+
+| File | Contents |
+| --- | --- |
+| `warming.jsonl` | One line per warming request: session, model, HTTP status, tokens and whether it missed |
+| `resume.jsonl` | One line per first request after a pause or an idle compaction, with its tokens |
+| `compaction.jsonl` | One line per idle session looked at, with the decision |
+| `settings.json` | What was set in the app |
+
+The chart is built from these, so it starts from when they were first written.
+
+How idle sessions were decided, run in that folder:
 
 ```bash
 jq -s 'group_by(.reason // .action) | map({(.[0].reason // .[0].action): length}) | add' compaction.jsonl
@@ -71,12 +138,13 @@ jq -r 'select(.tokens) | [.at[:16], .model, .tokens, .threshold, .reason // .act
 | --- | --- |
 | `compact` | Compaction requested |
 | `small` | Below the threshold |
-| `busy` | Still running, as with an open question |
+| `busy` | Still running |
 | `compacted` | Already compacted since the last request |
 | `cold` | The cache had expired, or warming had missed it |
 | `not-warmed` | No warming request was seen |
 
-Whether the compactions read the cache, from OpenCode's database (an idle one has reason `manual`, as your own do):
+To check that compactions read the cache, ask OpenCode's database; `cache_read` should be far above `cache_write`.
+Idle compactions have the reason `manual`, as your own do.
 
 ```bash
 sqlite3 -readonly ~/.local/share/opencode/opencode.db "select datetime(time_created/1000,'unixepoch','localtime') at,
@@ -85,18 +153,11 @@ sqlite3 -readonly ~/.local/share/opencode/opencode.db "select datetime(time_crea
   from session_message where type='compaction' order by time_created desc limit 10"
 ```
 
-`cache_read` should be far above `cache_write`.
+## Development
 
-### Tuning `percent`
+Tests: `mise exec bun -- bun test`, or `bun test`. The desktop bundle `gui/init.js` is committed; rebuild it with
+`bun run build` after changing `src/gui/` or `core/`.
 
-It is a share of the auto-compaction point, 85% of the model's input limit. With a 300k limit: 50% is 128k, 60% is
-153k, 70% is 179k.
+## License
 
-- **Lower it** if you come back to most compacted sessions and don't miss any detail, and many `small` sessions are
-  just under the threshold.
-- **Raise it** if a summary lost something you needed, or you seldom come back to compacted sessions.
-- Wait for about 20 compactions first.
-
-State is kept in memory; after a restart the pill shows again with the next request, as OpenCode's warming does.
-
-Tests: `bun test`. GUI bundle: `bun run build`.
+[MIT](LICENSE)

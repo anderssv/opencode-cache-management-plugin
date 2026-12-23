@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "opencode-cache-warming-pill",
+      "name": "opencode-cache-management-plugin",
       "dependencies": {
         "@opencode/plugin": "2.3.0",
         "@opencode/schema": "2.3.0",

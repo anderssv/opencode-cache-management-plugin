@@ -1,3 +1,4 @@
+import type { ResumeCost } from "./resume";
 import { pillOf, statusOf, type Pill, type SessionWarming, type Status } from "./warming";
 
 export interface PanelRow {
@@ -17,13 +18,14 @@ export function panelRows(
   stateOf: (sessionID: string) => SessionWarming | undefined,
   now: number,
   time: (epochMs: number) => string,
+  resumeOf: (sessionID: string) => ResumeCost | undefined = () => undefined,
 ): PanelRow[] {
   return sessions
     .filter((session) => !session.parentId)
     .map((session) => {
       const state = stateOf(session.id);
       const status = state ? statusOf(state, now) : undefined;
-      const pill = status ? pillOf(status, now, time) : undefined;
+      const pill = status ? pillOf(status, now, time, resumeOf(session.id)) : undefined;
       const row: PanelRow = {
         id: session.id,
         title: session.title || session.id,

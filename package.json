@@ -1,7 +1,7 @@
 {
-  "name": "opencode-cache-warming-pill",
+  "name": "opencode-cache-management-plugin",
   "version": "0.1.0",
-  "description": "OpenCode plugin with a desktop pill that shows whether a session's prompt cache is being warmed, and how long until warming stops and the cache expires",
+  "description": "OpenCode plugin for the prompt cache: a desktop pill and side panel for warming status, savings and cost, and compaction of large idle sessions",
   "type": "module",
   "private": true,
   "files": ["index.ts", "rpc.ts", "core/", "gui/", "README.md"],

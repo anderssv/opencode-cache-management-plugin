@@ -31,7 +31,15 @@ export const CacheWarming = Rpc.define({
   methods: {
     session: {
       input: { type: "object", properties: { sessionID: { type: "string" } }, required: ["sessionID"], additionalProperties: false },
-      output: { type: "object", properties: { session }, additionalProperties: false },
+      output: { type: "object", properties: { session, resume: { type: "object" } }, additionalProperties: false },
+    },
+    stats: {
+      input: { type: "object", properties: {}, additionalProperties: false },
+      output: { type: "object", properties: { stats: { type: "object" }, percent: { type: "number" }, suggestion: { type: "object" } }, additionalProperties: false },
+    },
+    settings: {
+      input: { type: "object", properties: { enabled: { type: "boolean" }, percent: { type: "number" } }, additionalProperties: false },
+      output: { type: "object", properties: { enabled: { type: "boolean" }, percent: { type: "number" } }, additionalProperties: false },
     },
   },
   events: {
