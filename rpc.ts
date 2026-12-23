@@ -3,7 +3,7 @@ import { Rpc } from "@opencode/schema/rpc";
 const warming = {
   type: "object",
   properties: {
-    kind: { type: "string", enum: ["off", "outlives", "invalid", "warm"] },
+    kind: { type: "string", enum: ["off", "unknown", "outlives", "invalid", "warm"] },
     intervalMs: { type: "number" },
     durationMs: { type: "number" },
     ttlMs: { type: "number" },

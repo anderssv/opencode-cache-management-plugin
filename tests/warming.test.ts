@@ -15,10 +15,11 @@ describe("parseDuration", () => {
 });
 
 describe("resolveWarming: the same rules as OpenCode's warming", () => {
-  test("off unless the model or the top level turns it on; the model wins", () => {
-    expect(resolveWarming(undefined)).toEqual({ kind: "off" });
-    expect(resolveWarming({ warming: false }, true)).toEqual({ kind: "off" });
-    expect(resolveWarming({}, true).kind).toBe("warm");
+  test("off when the setting says so, unknown without one", () => {
+    expect(resolveWarming({ warming: false })).toEqual({ kind: "off" });
+    // OpenCode may still warm it: its top-level setting can't be read.
+    expect(resolveWarming(undefined)).toEqual({ kind: "unknown" });
+    expect(resolveWarming({})).toEqual({ kind: "unknown" });
   });
 
   test("defaults: every 4 minutes for 30 minutes, the cache living 5 minutes", () => {
@@ -30,7 +31,7 @@ describe("resolveWarming: the same rules as OpenCode's warming", () => {
   });
 
   test("fields from the model, then the top level, then the defaults", () => {
-    expect(resolveWarming({ warming: { interval: "2 minutes" } }, { duration: "1 hour" })).toEqual({ kind: "warm", intervalMs: 2 * MIN, durationMs: 60 * MIN, ttlMs: 5 * MIN });
+    expect(resolveWarming({ warming: { interval: "2 minutes", duration: "1 hour" } })).toEqual({ kind: "warm", intervalMs: 2 * MIN, durationMs: 60 * MIN, ttlMs: 5 * MIN });
   });
 
   test("a cache that outlives the window isn't warmed", () => {
@@ -66,6 +67,7 @@ describe("statusOf: where a session's warming is", () => {
 
   test("no warming: says why", () => {
     expect(statusOf({ warming: { kind: "off" }, activityAt: 0 }, at(1))).toEqual({ phase: "off", why: "off" });
+    expect(statusOf({ warming: { kind: "unknown" }, activityAt: 0 }, at(1))).toEqual({ phase: "off", why: "unknown" });
     expect(statusOf({ warming: { kind: "outlives" }, activityAt: 0 }, at(1))).toEqual({ phase: "off", why: "outlives" });
     expect(statusOf({ warming: { kind: "invalid" }, activityAt: 0 }, at(1))).toEqual({ phase: "off", why: "invalid" });
   });
@@ -140,5 +142,15 @@ describe("pillOf: over 48 hours in whole days, rounded up", () => {
     expect(pillOf(cold, 49 * 60 * MIN, time).label).toBe("Cold 3d ago");
     expect(pillOf(cold, 49 * 60 * MIN, time).rows[0]!.detail).toBe("about t0 · 3 days ago");
     expect(pillOf(cold, 48 * 60 * MIN, time).label).toBe("Cold 48h 0m ago");
+  });
+});
+
+describe("pillOf: no warming setting to read", () => {
+  test("says it doesn't know, not that the cache isn't warmed", () => {
+    expect(pillOf({ phase: "off", why: "unknown" }, 0, () => "")).toEqual({
+      label: "Warming unknown",
+      title: "Can't tell whether this session's cache is warmed: there is no warming setting on its model or provider.",
+      rows: [{ label: "To see times", detail: "set settings.cache.warming on the provider" }],
+    });
   });
 });

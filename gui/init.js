@@ -66,6 +66,12 @@ var WHY = {
   invalid: "the warming setting is invalid (see the OpenCode log)"
 };
 function notWarmed(why) {
+  if (why === "unknown")
+    return {
+      label: "Warming unknown",
+      title: "Can't tell whether this session's cache is warmed: there is no warming setting on its model or provider.",
+      rows: [{ label: "To see times", detail: "set settings.cache.warming on the provider" }]
+    };
   return {
     label: "Not warmed",
     title: why === "off" ? "Cache warming is off for this session's model." : `This session's cache isn't warmed: ${WHY[why]}.`,

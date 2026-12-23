@@ -17,7 +17,9 @@ bun install
 ```
 
 Add the plugin to your OpenCode config, and turn warming on. Warming is part of OpenCode and **off by default**; the
-plugin doesn't turn it on. Without it the pill says **Not warmed** and idle compaction does nothing.
+plugin doesn't turn it on. Set it on a provider or a model, as below: a plugin can't read OpenCode's top-level
+`warming` setting. Without a setting there the pill says **Warming unknown** and idle compaction does nothing. A custom warming
+`prompt` can't be read either, so with one the times are wrong.
 
 ```json
 {
@@ -37,6 +39,7 @@ per-model settings and costs.
 | **Cache 3m** (yellow) | Warming has stopped, 30 minutes after the last request or after a warming request missed the cache; the cache lives until its TTL runs out |
 | **Cold · ≈$1.20 to resume** | The cache has expired; the next request writes it again, and warming starts again. Without a price it says how long ago: **Cold 12m ago** |
 | **Not warmed** | Warming is off for the model, the cache outlives the warming window, or the setting is invalid |
+| **Warming unknown** | No warming setting on the model or provider; a top-level one can't be read |
 
 Click it for the details: when warming stops, when the cache expires, how many warming requests were sent, and what the
 next request costs now and after the cache has expired. Costs are estimates for reading or writing the context at the
@@ -84,21 +87,13 @@ back to fewer than 40%. It never changes the setting itself.
 
 ## Configuration
 
-Plugin options, all optional:
+One plugin option, optional:
 
 ```json
-{
-  "package": "/path/to/opencode-cache-management-plugin",
-  "options": {
-    "idleCompaction": { "percent": 60 },
-    "warming": { "duration": "1 hour" }
-  }
-}
+{ "package": "/path/to/opencode-cache-management-plugin", "options": { "idleCompaction": { "percent": 60 } } }
 ```
 
-- `idleCompaction`: the default threshold, or `false` to turn it off. What is set in the app wins.
-- `warming`: a plugin can't read OpenCode's top-level `warming` setting. If you use it, copy it here. Settings on a
-  provider or model are read without this.
+`idleCompaction` is the default threshold, or `false` to turn it off. What is set in the app wins.
 
 ## How it works
 

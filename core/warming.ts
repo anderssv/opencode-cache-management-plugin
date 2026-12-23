@@ -16,10 +16,11 @@ export function parseDuration(text: string | undefined): number | undefined {
   return unit && Number.isFinite(value) ? value * UNITS[unit]! : undefined;
 }
 
-export type WarmingSetting = boolean | { readonly prompt?: string; readonly interval?: string; readonly duration?: string };
+export type WarmingSetting = boolean | { readonly interval?: string; readonly duration?: string };
 
 export type Warming =
   | { readonly kind: "off" }
+  | { readonly kind: "unknown" }
   | { readonly kind: "outlives" }
   | { readonly kind: "invalid" }
   | { readonly kind: "warm"; readonly intervalMs: number; readonly durationMs: number; readonly ttlMs: number };
@@ -29,11 +30,15 @@ const DEFAULT_TTL_MS = 5 * 60_000;
 const DEFAULT_DURATION_MS = 30 * 60_000;
 export const DEFAULT_PROMPT = "This is a keep-alive request. Do not perform any work or use tools. Reply with exactly: OK";
 
-/** A model's `settings.cache` and the top-level `warming` setting, resolved as OpenCode does. */
-export function resolveWarming(cache: { readonly ttl?: string; readonly warming?: WarmingSetting } | undefined, topLevel?: WarmingSetting): Warming {
+/**
+ * A model's `settings.cache` (its provider's merged in), resolved as OpenCode does. Without a setting there it's
+ * unknown: OpenCode may warm it from its top-level `warming`, which a plugin can't read.
+ */
+export function resolveWarming(cache: { readonly ttl?: string; readonly warming?: WarmingSetting } | undefined): Warming {
   const own = cache?.warming;
-  if (!(own ?? topLevel)) return { kind: "off" };
-  const fields = { ...(typeof topLevel === "object" ? topLevel : {}), ...(typeof own === "object" ? own : {}) };
+  if (own === undefined) return { kind: "unknown" };
+  if (!own) return { kind: "off" };
+  const fields = typeof own === "object" ? own : {};
   const durationMs = fields.duration ? parseDuration(fields.duration) : DEFAULT_DURATION_MS;
   const ttl = parseDuration(cache?.ttl);
   const auto = !fields.interval || fields.interval === "auto";
@@ -56,7 +61,7 @@ export interface SessionWarming {
   readonly warms?: number;
 }
 
-export type Status = Timed | { readonly phase: "off"; readonly why: "off" | "outlives" | "invalid" };
+export type Status = Timed | { readonly phase: "off"; readonly why: "off" | "unknown" | "outlives" | "invalid" };
 
 export interface Timed {
   readonly phase: "warming" | "cooling" | "cold";
@@ -143,7 +148,13 @@ const WHY = {
   invalid: "the warming setting is invalid (see the OpenCode log)",
 } as const;
 
-function notWarmed(why: keyof typeof WHY): Pill {
+function notWarmed(why: keyof typeof WHY | "unknown"): Pill {
+  if (why === "unknown")
+    return {
+      label: "Warming unknown",
+      title: "Can't tell whether this session's cache is warmed: there is no warming setting on its model or provider.",
+      rows: [{ label: "To see times", detail: "set settings.cache.warming on the provider" }],
+    };
   return {
     label: "Not warmed",
     title: why === "off" ? "Cache warming is off for this session's model." : `This session's cache isn't warmed: ${WHY[why]}.`,

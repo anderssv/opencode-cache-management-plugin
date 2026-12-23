@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin";
-import { activityFromSession, DEFAULT_PROMPT, missedCache, resolveWarming, type SessionWarming, type Warming, type WarmingSetting } from "./core/warming";
+import { activityFromSession, DEFAULT_PROMPT, missedCache, resolveWarming, type SessionWarming, type Warming } from "./core/warming";
 import { CacheWarming } from "./rpc";
 import { usageLine, usageOf } from "./core/usage-log";
 import { compactAt, contextTokens, decide, isBusy } from "./core/compaction";
@@ -12,8 +12,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 interface Options {
-  /** OpenCode's top-level `warming` setting, which a plugin can't read: copy it here if you use it. */
-  readonly warming?: WarmingSetting;
   /** Compact a large idle session when warming stops. `percent` is of the auto-compaction point; false turns it off. */
   readonly idleCompaction?: false | { readonly percent?: number };
 }
@@ -38,7 +36,7 @@ const STATS_DAYS = 14;
 const IDLE_DELAY_MS = 5_000;
 
 // Raised when what's kept changes, so a reload doesn't keep sessions read the old way.
-const STATE_VERSION = 4;
+const STATE_VERSION = 5;
 
 // OpenCode loads the plugin once per location; the hooks fire in one copy and the pill may ask another, so the
 // sessions are kept once per process.
@@ -54,7 +52,6 @@ export default Plugin.define({
   id: "cache-management",
   async setup(ctx) {
     const options = (ctx.options ?? {}) as Options;
-    const prompt = (typeof options.warming === "object" && options.warming.prompt) || DEFAULT_PROMPT;
     const { sessions, topLevel, timers, pauses } = shared;
     // Read from the file each time, so a change applies to compactions already waiting and in every location.
     const saved = async (): Promise<Partial<Settings>> => readFile(SETTINGS_FILE, "utf8").then((text) => JSON.parse(text) as Partial<Settings>).catch(() => ({}));
@@ -102,7 +99,7 @@ export default Plugin.define({
     };
     const warmingOf = async (model: { providerID: string; id: string }): Promise<Warming> => {
       const info = await infoOf(model);
-      return resolveWarming(info?.settings?.cache as Parameters<typeof resolveWarming>[0], options.warming);
+      return resolveWarming(info?.settings?.cache as Parameters<typeof resolveWarming>[0]);
     };
     const isTopLevel = async (sessionID: string) => {
       if (!topLevel.has(sessionID)) topLevel.set(sessionID, !(await ctx.session.get({ sessionID }).then((s) => (s as { parentID?: string }).parentID, () => undefined)));
@@ -210,7 +207,7 @@ export default Plugin.define({
     await ctx.session.hook("generate", async (event) => {
       const last = event.messages.at(-1);
       const text = last?.role === "user" && last.content.length === 1 && last.content[0]?.type === "text" ? last.content[0].text : undefined;
-      if (text !== prompt) return activity(event);
+      if (text !== DEFAULT_PROMPT) return activity(event);
       const before = sessions.get(event.sessionID);
       if (before) set(event.sessionID, { ...before, warmedAt: Date.now(), warms: (before.warms ?? 0) + 1, pendingWarm: true });
     });
