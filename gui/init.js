@@ -125,18 +125,18 @@ function gapShapes(days, width, height) {
 
 // core/limits.ts
 var UNITS = { "": 1, k: 1000, m: 1e6 };
-function parseLimits(text) {
-  const entries = [];
-  for (const part of text.split(",").filter((p) => p.trim())) {
-    const match = part.match(/^\s*([^=\s]+\/[^=\s]+)\s*=\s*(\d+)\s*([km]?)\s*$/i);
-    const tokens = match ? Number(match[2]) * UNITS[match[3].toLowerCase()] : 0;
-    if (!tokens)
-      return;
-    entries.push([match[1], tokens]);
-  }
+var isPattern = (text) => /^[^\s/]+\/\S+$/.test(text);
+function parseTokens(text) {
+  const match = text.trim().match(/^(\d+)\s*([km]?)$/i);
+  return match && Number(match[1]) * UNITS[match[2].toLowerCase()] || undefined;
+}
+var formatTokens = (tokens) => tokens % 1000 ? String(tokens) : `${tokens / 1000}k`;
+function withRule(limits, replacing, rule) {
+  const entries = Object.entries(limits);
+  const at = entries.findIndex(([pattern]) => pattern === replacing);
+  entries.splice(at < 0 ? entries.length : at, at < 0 ? 0 : 1, ...rule ? [rule] : []);
   return Object.fromEntries(entries);
 }
-var formatLimits = (limits) => Object.entries(limits).map(([pattern, tokens]) => `${pattern}=${tokens % 1000 ? tokens : `${tokens / 1000}k`}`).join(", ");
 
 // core/suggestion.ts
 var ENOUGH = 20;
@@ -147,7 +147,7 @@ var plugin = require("@opencode/plugin");
 var ui = require("@opencode/ui");
 var RPC_ID = "cache-management";
 module.exports = plugin.defineWindow((ctx) => {
-  const { Server, System, I18n, Sessions, Tabs } = ctx.services;
+  const { Server, System, I18n, Sessions, Tabs, Dialog } = ctx.services;
   const changed = ctx.CreateSignal();
   const sessions = new Map;
   const resumes = new Map;
@@ -194,16 +194,12 @@ module.exports = plugin.defineWindow((ctx) => {
   let settings;
   let settingsAt = 0;
   let dragged;
-  const limitsEditor = ctx.CreateEditor("");
-  let limitsInvalid = false;
   const callSettings = (change) => task.spawn(async () => {
     const res = await Server.RpcAsync(RPC_ID, "settings", change);
     if (!res.ok)
       return;
     settings = res.json?.output;
     dragged = undefined;
-    if (settings && !limitsEditor.Focused())
-      limitsEditor.SetText(formatLimits(settings.inputLimits));
     performanceAt = 0;
     changed.Fire();
   });
@@ -251,26 +247,56 @@ module.exports = plugin.defineWindow((ctx) => {
       ]);
     })
   });
-  const saveLimits = () => {
-    const limits = parseLimits(limitsEditor.Text());
-    limitsInvalid = !limits;
-    changed.Fire();
-    if (limits && settings && formatLimits(limits) !== formatLimits(settings.inputLimits))
-      callSettings({ inputLimits: limits });
+  const ask = async (title, body, initial, read) => {
+    let text = initial;
+    let retry = false;
+    for (;; ) {
+      const answer = await Dialog.PromptAsync({ title, body: retry ? `Can't read "${text}". ${body}` : body, initial: text });
+      if (answer == null)
+        return;
+      const value = read(answer.trim());
+      if (value !== undefined)
+        return value;
+      text = answer;
+      retry = true;
+    }
   };
-  limitsEditor.Submitted.Connect(saveLimits);
-  limitsEditor.FocusChanged.Connect((focused) => {
-    if (!focused)
-      saveLimits();
+  const askPattern = (initial) => ask("Models to limit", "provider/model, where * matches anything, such as */claude-opus-*", initial, (text) => isPattern(text) ? text : undefined);
+  const askTokens = (initial) => ask("Input limit", "Tokens, such as 300000 or 300k", initial, parseTokens);
+  const saveRule = (replacing, rule) => {
+    if (settings)
+      callSettings({ inputLimits: withRule(settings.inputLimits, replacing, rule) });
+  };
+  const addRule = () => task.spawn(async () => {
+    const pattern = await askPattern("*/claude-opus-*");
+    if (pattern === undefined)
+      return;
+    const tokens = await askTokens("300k");
+    if (tokens !== undefined)
+      saveRule(undefined, [pattern, tokens]);
+  });
+  const editPattern = (pattern, tokens) => task.spawn(async () => {
+    const next = await askPattern(pattern);
+    if (next !== undefined)
+      saveRule(pattern, [next, tokens]);
+  });
+  const editTokens = (pattern, tokens) => task.spawn(async () => {
+    const next = await askTokens(formatTokens(tokens));
+    if (next !== undefined)
+      saveRule(pattern, [pattern, next]);
   });
   ctx.AddSetting({
     id: "input-limits",
     title: "Input limits",
-    description: "Compact models sooner: pattern=tokens, separated by commas. * matches anything, as in */claude-opus-*=300k",
+    description: "Compact models sooner: the most input tokens for models matching a pattern",
     keywords: "context input limit tokens model cap",
-    render: (view) => settingRow(view, "limits", () => ui.col({ gap: 4, w: 260 }, [
-      ui.field({ key: "limits", editor: limitsEditor, placeholder: "*/claude-opus-*=300k", invalid: limitsInvalid, mono: true }),
-      ...limitsInvalid ? [ui.text("Not saved. Write provider/model=tokens, e.g. */claude-opus-*=300k", { size: 12, color: "text-weak", wrap: true })] : []
+    render: (view) => settingRow(view, "limits", (current) => ui.col({ gap: 6, w: 320 }, [
+      ...Object.entries(current.inputLimits).map(([pattern, tokens]) => ui.row({ key: `rule-${pattern}`, gap: 6, align: "center", w: "full" }, [
+        ui.button({ key: "pattern", label: pattern, size: "small", grow: 1, onPress: view.Handler(() => editPattern(pattern, tokens)) }),
+        ui.button({ key: "tokens", label: formatTokens(tokens), size: "small", onPress: view.Handler(() => editTokens(pattern, tokens)) }),
+        ui.iconButton({ key: "remove", icon: "close-small", label: "Remove", help: "Remove", size: "small", onPress: view.Handler(() => saveRule(pattern, undefined)) })
+      ])),
+      ui.button({ key: "add", label: "Add limit", icon: "plus-small", size: "small", onPress: view.Handler(addRule) })
     ]))
   });
   const money = (value) => `$${value.toFixed(2)}`;

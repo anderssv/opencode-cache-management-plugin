@@ -92,11 +92,8 @@ A larger context costs more on every request, and much more when its cache has e
 limits one model at a time; here a pattern caps every model it matches, also new versions, so their sessions are
 compacted sooner. Nothing is capped unless you set it.
 
-Set it under **Settings › Extensions**, as `pattern=tokens` separated by commas:
-
-```
-*/claude-opus-*=300k, github-copilot/*=400k
-```
+Add rules under **Settings › Extensions**: **Add limit** asks for a pattern, such as `*/claude-opus-*`, and then the
+tokens, such as `300k`. Press a rule's pattern or number to change it, or ✕ to remove it.
 
 - A pattern is `provider/model`, where `*` is anything: `*/` means every provider.
 - The model's name may be matched from any of its words: `opus-*` matches `claude-opus-5.6`.

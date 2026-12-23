@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { capped, formatLimits, parseLimits } from "../core/limits";
+import { capped, formatTokens, isPattern, parseTokens, withRule } from "../core/limits";
 
 const limits = { "*/opus-*": 300_000 };
 
@@ -34,18 +34,36 @@ describe("capped: a model's input limit under the configured caps", () => {
   });
 });
 
-describe("limits as one line of text, for the app's setting", () => {
-  test("read and written back", () => {
-    const parsed = parseLimits("*/opus-*=300k, github-copilot/* = 400000,  */big=1M");
-    expect(parsed).toEqual({ "*/opus-*": 300_000, "github-copilot/*": 400_000, "*/big": 1_000_000 });
-    expect(formatLimits(parsed!)).toBe("*/opus-*=300k, github-copilot/*=400k, */big=1000k");
+describe("a rule as typed in the app", () => {
+  test("a pattern is provider/model", () => {
+    expect(isPattern("*/claude-opus-*")).toBe(true);
+    expect(isPattern("opus")).toBe(false);
+    expect(isPattern("*/a b")).toBe(false);
   });
 
-  test("empty is none; anything unreadable is refused as a whole", () => {
-    expect(parseLimits("  ")).toEqual({});
-    expect(parseLimits("*/opus-*")).toBeUndefined();
-    expect(parseLimits("*/opus-*=lots")).toBeUndefined();
-    expect(parseLimits("opus=300k")).toBeUndefined();
-    expect(parseLimits("*/a=1k, */b=0")).toBeUndefined();
+  test("tokens as 300000, 300k or 1M; nothing else", () => {
+    expect(parseTokens(" 300k ")).toBe(300_000);
+    expect(parseTokens("1M")).toBe(1_000_000);
+    expect(parseTokens("400000")).toBe(400_000);
+    expect(parseTokens("lots")).toBeUndefined();
+    expect(parseTokens("0")).toBeUndefined();
+    expect(formatTokens(300_000)).toBe("300k");
+    expect(formatTokens(1234)).toBe("1234");
+  });
+});
+
+describe("withRule: the rules after adding, changing or removing one", () => {
+  const rules = { "*/a": 1000, "*/b": 2000 };
+
+  test("adds at the end", () => {
+    expect(Object.entries(withRule(rules, undefined, ["*/c", 3000]))).toEqual([["*/a", 1000], ["*/b", 2000], ["*/c", 3000]]);
+  });
+
+  test("changes in place, also the pattern", () => {
+    expect(Object.entries(withRule(rules, "*/a", ["*/z", 5000]))).toEqual([["*/z", 5000], ["*/b", 2000]]);
+  });
+
+  test("removes", () => {
+    expect(withRule(rules, "*/a", undefined)).toEqual({ "*/b": 2000 });
   });
 });

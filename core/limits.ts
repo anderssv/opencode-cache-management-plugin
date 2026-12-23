@@ -25,19 +25,20 @@ export function capped(model: Model, limits: InputLimits): number | undefined {
 
 const UNITS: Record<string, number> = { "": 1, k: 1000, m: 1_000_000 };
 
-/** "*\/opus-*=300k, github-copilot/*=400k"; undefined when any part of it can't be read. */
-export function parseLimits(text: string): InputLimits | undefined {
-  const entries: [string, number][] = [];
-  for (const part of text.split(",").filter((p) => p.trim())) {
-    const match = part.match(/^\s*([^=\s]+\/[^=\s]+)\s*=\s*(\d+)\s*([km]?)\s*$/i);
-    const tokens = match ? Number(match[2]) * UNITS[match[3]!.toLowerCase()]! : 0;
-    if (!tokens) return undefined;
-    entries.push([match![1]!, tokens]);
-  }
-  return Object.fromEntries(entries);
+export const isPattern = (text: string) => /^[^\s/]+\/\S+$/.test(text);
+
+/** "300000", "300k" or "1M"; undefined for anything else. */
+export function parseTokens(text: string): number | undefined {
+  const match = text.trim().match(/^(\d+)\s*([km]?)$/i);
+  return (match && Number(match[1]) * UNITS[match[2]!.toLowerCase()]!) || undefined;
 }
 
-export const formatLimits = (limits: InputLimits) =>
-  Object.entries(limits)
-    .map(([pattern, tokens]) => `${pattern}=${tokens % 1000 ? tokens : `${tokens / 1000}k`}`)
-    .join(", ");
+export const formatTokens = (tokens: number) => (tokens % 1000 ? String(tokens) : `${tokens / 1000}k`);
+
+/** The limits with `rule` in the place of `replacing` (at the end without one), or with `replacing` removed. */
+export function withRule(limits: InputLimits, replacing: string | undefined, rule: readonly [string, number] | undefined): InputLimits {
+  const entries: (readonly [string, number])[] = Object.entries(limits);
+  const at = entries.findIndex(([pattern]) => pattern === replacing);
+  entries.splice(at < 0 ? entries.length : at, at < 0 ? 0 : 1, ...(rule ? [rule] : []));
+  return Object.fromEntries(entries);
+}
