@@ -147,7 +147,8 @@ var plugin = require("@opencode/plugin");
 var ui = require("@opencode/ui");
 var RPC_ID = "cache-management";
 module.exports = plugin.defineWindow((ctx) => {
-  const { Server, System, I18n, Sessions, Tabs, Dialog } = ctx.services;
+  const { Server, System, I18n, Sessions, Tabs, Dialog, Layout } = ctx.services;
+  const openPanel = () => Layout.OpenPanel("sessions");
   const changed = ctx.CreateSignal();
   const sessions = new Map;
   const resumes = new Map;
@@ -378,7 +379,7 @@ module.exports = plugin.defineWindow((ctx) => {
         label: pill.label,
         title: pill.title,
         ...pill.tone ? { tone: pill.tone } : {},
-        rows: pill.rows.map((row, index) => ({ id: `row-${index}`, ...row }))
+        rows: [...pill.rows.map((row, index) => ({ id: `row-${index}`, ...row })), { id: "open-panel", label: "Open side panel", run: openPanel }]
       };
     },
     renderMenu: (view, props) => {
@@ -388,7 +389,8 @@ module.exports = plugin.defineWindow((ctx) => {
         return null;
       return view.Memo("menu", `${changed.Version()}:${pill.title}`, () => ui.col({ w: "full", pad: 8, gap: 8 }, [
         ui.text(pill.title, { wrap: true, selectable: true }),
-        ...pill.rows.map((row) => ui.row({ gap: 8, align: "center" }, [ui.text(row.label, { color: "text-weak", grow: 1 }), ui.text(row.detail, { size: 12 })]))
+        ...pill.rows.map((row) => ui.row({ gap: 8, align: "center" }, [ui.text(row.label, { color: "text-weak", grow: 1 }), ui.text(row.detail, { size: 12 })])),
+        ui.button({ key: "open-panel", text: "Open side panel", size: "small", onPress: view.Handler(openPanel) })
       ]));
     }
   });

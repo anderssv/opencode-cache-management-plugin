@@ -42,7 +42,7 @@ per-model settings and costs.
 | **Not warmed** | Warming is off for the model, the cache outlives the warming window, or the setting is invalid |
 | **Warming unknown** | No warming setting on the model or provider; a top-level one can't be read |
 
-Click it for the details: when warming stops, when the cache expires, how many warming requests were sent, and what the
+Click it for the details, with a button that opens the side panel. They show when warming stops, when the cache expires, how many warming requests were sent, and what the
 next request costs now and after the cache has expired. Costs are estimates for reading or writing the context at the
 model's list price, and are left out right after a compaction.
 
