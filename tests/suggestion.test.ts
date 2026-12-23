@@ -13,7 +13,7 @@ const justUnder = (n: number) => Array.from({ length: n }, (_, i) => look(`s${i}
 
 describe("suggestionOf: a threshold from how the compactions went", () => {
   test("waits for 20 compactions", () => {
-    expect(suggestionOf(compactions(19), returns(19), 60, now)).toMatchObject({ percent: undefined, compactions: 19 });
+    expect(suggestionOf(compactions(19), returns(19), 60, now)).toEqual({ compactions: 19, cameBack: 19, justUnder: 0 });
   });
 
   test("only compactions a few days old, at the current percentage, count", () => {
@@ -40,5 +40,12 @@ describe("suggestionOf: a threshold from how the compactions went", () => {
   test("a request before the compaction is not a return", () => {
     const before = returns(20).map((r) => ({ ...r, at: "2026-12-09T10:00:00.000Z" }));
     expect(suggestionOf(compactions(20), before, 60, now).cameBack).toBe(0);
+  });
+});
+
+describe("suggestionOf: sent to the app as it is", () => {
+  test("no undefined values, which the RPC refuses", () => {
+    const result = suggestionOf([], [], 60, 0);
+    expect(result).toStrictEqual(JSON.parse(JSON.stringify(result)));
   });
 });

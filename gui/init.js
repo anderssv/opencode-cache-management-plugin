@@ -179,15 +179,16 @@ module.exports = plugin.defineWindow((ctx) => {
   loop();
   let performance;
   let performanceAt = 0;
+  let performanceFailed = false;
   const loadPerformance = (now) => {
     if (now - performanceAt < 60000)
       return;
     performanceAt = now;
     task.spawn(async () => {
       const res = await Server.RpcAsync(RPC_ID, "stats", {});
-      if (!res.ok)
-        return;
-      performance = res.json?.output;
+      performanceFailed = !res.ok;
+      if (res.ok)
+        performance = res.json?.output;
       changed.Fire();
     });
   };
@@ -315,7 +316,7 @@ module.exports = plugin.defineWindow((ctx) => {
   };
   const performanceView = () => {
     if (!performance)
-      return [];
+      return performanceFailed ? [ui.text("Couldn't read the savings; see the OpenCode log.", { size: 12, color: "text-weak", wrap: true, pt: 12 })] : [];
     const { stats, percent } = performance;
     const saved = stats.days.reduce((sum, d) => sum + d.saved, 0);
     const spent = stats.days.reduce((sum, d) => sum + d.spent, 0);
@@ -422,7 +423,7 @@ module.exports = plugin.defineWindow((ctx) => {
       const now = System.Now();
       loadPerformance(now);
       const rows = panelRows(Sessions.Open(), stateOf, now, time, (id) => resumes.get(id));
-      return ui.col({ w: "full", pad: 8, gap: 4 }, [...rows.length ? rows.map((row) => panelRow(row, props.sessionId)) : [ui.text("No open sessions", { color: "text-weak" })], ...performanceView()]);
+      return ui.col({ w: "full", h: "full", scrollY: true, pad: 8, gap: 4 }, [...rows.length ? rows.map((row) => panelRow(row, props.sessionId)) : [ui.text("No open sessions", { color: "text-weak" })], ...performanceView()]);
     })
   });
 });

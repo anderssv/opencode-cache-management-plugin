@@ -1,9 +1,9 @@
 // Draws the plugin's UI to PNG files with the desktop app's own renderer: no window, demo data, its own data folder.
 // The flags are in the app's `--help`, not in the plugin docs, so an app update may change them.
 //
-//   bun run render [pill|panel|settings ...]
+//   bun run render [pill|panel|panel-full|settings ...]
 //
-// Not covered: the pill's popover, since replayed clicks on a plugin pill do nothing.
+// Not covered: clicking the pill and scrolling the panel, since replayed input doesn't reach them.
 
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,7 +16,9 @@ const APP = process.env.OPENCODE_APP ?? "/Applications/OpenCode 2.app/Contents/M
 // Clicks are in points at the view's size.
 const VIEWS: Record<string, { scene: string; size: string; at: number; openPanel?: true; clicks?: [at: number, x: number, y: number][] }> = {
   pill: { scene: "session", size: "1200x800", at: 4 },
-  panel: { scene: "session", size: "1200x2100", at: 8, openPanel: true },
+  // As it opens in a normal window, and tall enough for all of it.
+  panel: { scene: "session", size: "1200x800", at: 8, openPanel: true },
+  "panel-full": { scene: "session", size: "1200x2100", at: 8, openPanel: true },
   settings: { scene: "plugin-inspector", size: "1200x1000", at: 4, clicks: [[1.5, 909, 176]] },
 };
 
