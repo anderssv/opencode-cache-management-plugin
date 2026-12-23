@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { activityFromSession, missedCache, parseDuration, pillOf, resolveWarming, statusOf } from "../core/warming";
+import { activityFromSession, clockTime, missedCache, parseDuration, pillOf, resolveWarming, statusOf } from "../core/warming";
 
 const MIN = 60_000;
 
@@ -81,10 +81,10 @@ describe("pillOf: the pill's label, tone and hover", () => {
     const pill = pillOf({ phase: "warming", stopsAt: at(30), cacheUntil: at(33) }, at(10), time);
     expect(pill.label).toBe("Warm 23m");
     expect(pill.tone).toBe("success");
-    expect(pill.title).toBe("Cache warming is on. Warming stops at t30 (in 20 min); the cache is gone around t33 (in 23 min).");
+    expect(pill.title).toBe("Cache is warm");
     expect(pill.rows).toEqual([
-      { label: "Warming stops", detail: "t30 · in 20 min" },
-      { label: "Cache expires", detail: "about t33 · in 23 min" },
+      { label: "Warming until", detail: "t30 · in 20 min" },
+      { label: "Cache until", detail: "t33 · in 23 min" },
     ]);
   });
 
@@ -92,18 +92,18 @@ describe("pillOf: the pill's label, tone and hover", () => {
     const pill = pillOf({ phase: "cooling", stopsAt: at(30), cacheUntil: at(33) }, at(32.5), time);
     expect(pill.label).toBe("Cache <1m");
     expect(pill.tone).toBe("warning");
-    expect(pill.title).toBe("Warming stopped at t30; the cache is gone around t33 (in under a minute).");
+    expect(pill.title).toBe("Cache is cooling");
     expect(pill.rows).toEqual([
       { label: "Warming stopped", detail: "t30" },
-      { label: "Cache expires", detail: "about t33 · in under a minute" },
+      { label: "Cache until", detail: "t33 · in under a minute" },
     ]);
   });
 
   test("cold, and long times in hours", () => {
     expect(pillOf({ phase: "cold", stopsAt: at(30), cacheUntil: at(33) }, at(40), time)).toMatchObject({
       label: "Cold 7m ago",
-      title: "The cache expired around t33 (7 min ago). The next request writes it again; warming starts again with it.",
-      rows: [{ label: "Cache expired", detail: "about t33 · 7 min ago" }],
+      title: "Cache is cold",
+      rows: [{ label: "Expired", detail: "t33 · 7 min ago" }],
     });
     expect(pillOf({ phase: "cold", stopsAt: at(30), cacheUntil: at(33) }, at(33.5), time).label).toBe("Cold <1m ago");
     expect(pillOf({ phase: "cold", stopsAt: at(30), cacheUntil: at(33) }, at(130), time).label).toBe("Cold 1h 37m ago");
@@ -114,7 +114,6 @@ describe("pillOf: the pill's label, tone and hover", () => {
 describe("pillOf: how many warming requests", () => {
   test("in the heading and the menu", () => {
     const pill = pillOf({ phase: "warming", stopsAt: 30 * MIN, cacheUntil: 33 * MIN, warms: 3 }, 10 * MIN, (ms) => `t${ms / MIN}`);
-    expect(pill.title).toEndWith(" 3 warming requests so far.");
     expect(pill.rows.at(-1)).toEqual({ label: "Warming requests", detail: "3" });
   });
 });
@@ -140,7 +139,7 @@ describe("pillOf: over 48 hours in whole days, rounded up", () => {
   test("49 hours ago is 3 days; 48 hours is still hours", () => {
     const cold = { phase: "cold" as const, stopsAt: 0, cacheUntil: 0 };
     expect(pillOf(cold, 49 * 60 * MIN, time).label).toBe("Cold 3d ago");
-    expect(pillOf(cold, 49 * 60 * MIN, time).rows[0]!.detail).toBe("about t0 · 3 days ago");
+    expect(pillOf(cold, 49 * 60 * MIN, time).rows[0]!.detail).toBe("t0 · 3 days ago");
     expect(pillOf(cold, 48 * 60 * MIN, time).label).toBe("Cold 48h 0m ago");
   });
 });
@@ -149,8 +148,16 @@ describe("pillOf: no warming setting to read", () => {
   test("says it doesn't know, not that the cache isn't warmed", () => {
     expect(pillOf({ phase: "off", why: "unknown" }, 0, () => "")).toEqual({
       label: "Warming unknown",
-      title: "Can't tell whether this session's cache is warmed: there is no warming setting on its model or provider.",
+      status: "Warming unknown",
+      title: "Warming unknown",
       rows: [{ label: "To see times", detail: "set settings.cache.warming on the provider" }],
     });
+  });
+});
+
+describe("clockTime: 24-hour, local", () => {
+  test("two digits each", () => {
+    expect(clockTime(new Date(2026, 0, 1, 9, 5).getTime())).toBe("09:05");
+    expect(clockTime(new Date(2026, 0, 1, 23, 59).getTime())).toBe("23:59");
   });
 });

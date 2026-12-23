@@ -5,6 +5,7 @@ export interface PanelRow {
   readonly id: string;
   readonly title: string;
   readonly label: string;
+  readonly amount?: string;
   readonly tone?: Pill["tone"];
   readonly details: Pill["rows"];
 }
@@ -29,7 +30,8 @@ export function panelRows(
       const row: PanelRow = {
         id: session.id,
         title: session.title || session.id,
-        label: pill?.label ?? "No request yet",
+        label: pill?.status ?? "No request yet",
+        ...(pill?.amount ? { amount: pill.amount } : {}),
         ...(pill?.tone ? { tone: pill.tone } : {}),
         details: pill?.rows ?? [],
       };

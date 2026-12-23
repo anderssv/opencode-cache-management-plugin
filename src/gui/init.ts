@@ -6,7 +6,7 @@ import { gapShapes } from "../../core/chart";
 import { formatTokens, isPattern, parseTokens, withRule, type InputLimits } from "../../core/limits";
 import type { ResumeCost } from "../../core/resume";
 import { ENOUGH, type Suggestion } from "../../core/suggestion";
-import { pillOf, statusOf, type SessionWarming } from "../../core/warming";
+import { clockTime, pillOf, statusOf, type SessionWarming } from "../../core/warming";
 
 declare const require: (id: string) => any;
 declare const module: { exports: unknown };
@@ -18,7 +18,7 @@ const ui = require("@opencode/ui");
 const RPC_ID = "cache-management";
 
 module.exports = plugin.defineWindow((ctx: any) => {
-  const { Server, System, I18n, Sessions, Tabs, Dialog, Layout } = ctx.services;
+  const { Server, System, Sessions, Tabs, Dialog, Layout } = ctx.services;
   const openPanel = () => Layout.OpenPanel("sessions");
   const changed = ctx.CreateSignal();
   const sessions = new Map<string, SessionWarming | null>();
@@ -190,57 +190,45 @@ module.exports = plugin.defineWindow((ctx: any) => {
   });
 
   const money = (value: number) => `$${value.toFixed(2)}`;
+  // Every label and value, in the popover, the panel's rows and the stats, in the same two columns.
   const line = (label: string, detail: string) =>
-    ui.row({ gap: 8, align: "center", w: "full" }, [ui.text(label, { size: 12, color: "text-weak", grow: 1 }), ui.text(detail, { size: 12 })]);
+    ui.row({ gap: 8, align: "start", w: "full", minW: 0 }, [
+      ui.text(label, { size: 12, color: "text-weak", w: 120 }),
+      ui.text(detail, { size: 12, wrap: true, grow: 1, minW: 0 }),
+    ]);
+  const note = (text: string, extra: Record<string, unknown> = {}) => ui.text(text, { size: 12, color: "text-weak", wrap: true, ...extra });
   const suggestionView = (current: number, suggestion: Suggestion | undefined) => {
     if (!current || !suggestion) return [];
     const { percent, compactions, cameBack, justUnder } = suggestion;
-    if (percent === undefined)
-      return [ui.text(`A threshold suggestion comes after ${ENOUGH} compactions that are a few days old (${compactions} so far).`, { size: 12, color: "text-weak", wrap: true, pt: 8 })];
+    if (percent === undefined) return [note(`Threshold suggestion after ${ENOUGH} compactions (${compactions} so far).`, { pt: 8 })];
     const what = percent === current ? `keep ${current}%` : `${percent < current ? "lower" : "raise"} to ${percent}%`;
     return [
       ui.text(`Suggestion: ${what}`, { weight: "semibold", pt: 8 }),
-      ui.text(
-        `You came back to ${cameBack} of ${compactions} compacted sessions, and ${justUnder} idle ones were just under. It can't tell whether a summary lost something you needed.`,
-        { size: 12, color: "text-weak", wrap: true },
-      ),
+      note(`Came back to ${cameBack} of ${compactions} compacted sessions; ${justUnder} idle ones were just under. It can't tell if a summary lost something.`),
     ];
   };
   const performanceView = () => {
-    if (!performance)
-      return performanceFailed ? [ui.text("Couldn't read the savings; see the OpenCode log.", { size: 12, color: "text-weak", wrap: true, pt: 12 })] : [];
+    if (!performance) return performanceFailed ? [note("Couldn't read the savings; see the OpenCode log.", { pt: 12 })] : [];
     const { stats, percent } = performance;
-    const saved = stats.days.reduce((sum, d) => sum + d.saved, 0);
-    const spent = stats.days.reduce((sum, d) => sum + d.spent, 0);
-    const net = saved - spent;
-    const netColor = net > 0 ? "status-success" : "status-danger";
+    const net = stats.days.reduce((sum, d) => sum + d.saved - d.spent, 0);
+    const headline = net > 0 ? `Saved ${money(net)}` : net < 0 ? `Cost ${money(-net)} more than it saved` : "No saving yet";
     return [
-      ui.text(`Last ${stats.days.length} days`, { weight: "semibold", pt: 12 }),
-      ui.text(
-        "The gap between the lines is the saving: green where warming and compaction save more than they cost, red where they cost more. Dollars per day, estimated.",
-        { size: 12, color: "text-weak", wrap: true },
-      ),
-      ui.row({ gap: 8, w: "full" }, [
-        ui.text("Saved (strong line) · spent (faint line)", { size: 11, color: "text-weak", grow: 1 }),
+      ui.text(headline, { size: 20, weight: "semibold", pt: 16, ...(net ? { color: net > 0 ? "status-success" : "status-danger" } : {}) }),
+      note(`Last ${stats.days.length} days, estimated`),
+      ui.row({ gap: 8, w: "full", pt: 8 }, [
+        ui.text("saved (strong) · spent (faint)", { size: 11, color: "text-weak", grow: 1 }),
         ui.text(`top ${money(Math.max(0, ...stats.days.flatMap((d) => [d.saved, d.spent])))}`, { size: 11, color: "text-weak" }),
       ]),
       ui.canvas({ w: "full", h: 140, viewBox: [300, 140], shapes: gapShapes(stats.days, 300, 140) }),
-      ui.row({ w: "full" }, [
+      ui.row({ w: "full", pb: 8 }, [
         ui.text(stats.days[0]?.day ?? "", { size: 11, color: "text-weak", grow: 1 }),
         ui.text(stats.days.at(-1)?.day ?? "", { size: 11, color: "text-weak" }),
       ]),
-      ui.row({ gap: 8, align: "center", w: "full" }, [
-        ui.text(net > 0 ? "Net saving" : "Not saving", { color: netColor, weight: "semibold", grow: 1 }),
-        ui.text(money(net), { color: netColor, weight: "semibold" }),
-      ]),
-      line("Saved / spent", `${money(saved)} / ${money(spent)}`),
-      line("Pauses that hit / rewrote the cache", `${stats.hits} / ${stats.rewrites}`),
       line("Warming cost", money(stats.warmingCost)),
-      line("Compactions / came back", `${stats.compactions} / ${stats.cameBack}`),
-      line("Compaction saved / cost", `${money(stats.compactionSaved)} / ${money(stats.compactionCost)}`),
-      line("Compacts idle sessions at", percent ? `${percent}%` : "off"),
+      line("Cache hits", `${stats.hits} of ${stats.hits + stats.rewrites} pauses`),
+      line("Compactions", `${stats.compactions}, came back to ${stats.cameBack}`),
       ...suggestionView(percent, performance.suggestion),
-      ...(stats.unpriced.length ? [ui.text(`No price for ${stats.unpriced.join(", ")}`, { size: 12, color: "text-weak", wrap: true })] : []),
+      ...(stats.unpriced.length ? [note(`No price for ${stats.unpriced.join(", ")}`)] : []),
     ];
   };
 
@@ -251,7 +239,6 @@ module.exports = plugin.defineWindow((ctx: any) => {
     }
     return sessions.get(sessionID) ?? undefined;
   };
-  const time = (at: number) => I18n.Date(at, "time");
 
   const pillFor = (props: any) => {
     const sessionID = (props.sessionId ?? props.session?.id) as string | undefined;
@@ -259,7 +246,7 @@ module.exports = plugin.defineWindow((ctx: any) => {
     const session = stateOf(sessionID);
     if (!session) return undefined;
     const now = System.Now();
-    return pillOf(statusOf(session, now), now, time, resumes.get(sessionID));
+    return pillOf(statusOf(session, now), now, clockTime, resumes.get(sessionID));
   };
 
   ctx.AddComposerPill({
@@ -282,13 +269,11 @@ module.exports = plugin.defineWindow((ctx: any) => {
       changed.Version();
       const pill = pillFor(props);
       if (!pill) return null;
-      return view.Memo("menu", `${changed.Version()}:${pill.title}`, () =>
-        ui.col({ w: "full", pad: 8, gap: 8 }, [
-          ui.text(pill.title, { wrap: true, selectable: true }),
-          ...pill.rows.map((row) =>
-            ui.row({ gap: 8, align: "center" }, [ui.text(row.label, { color: "text-weak", grow: 1 }), ui.text(row.detail, { size: 12 })]),
-          ),
-          ui.button({ key: "open-panel", text: "Open side panel", size: "small", onPress: view.Handler(openPanel) }),
+      return view.Memo("menu", `${changed.Version()}:${pill.label}`, () =>
+        ui.col({ w: "full", pad: 8, gap: 4 }, [
+          ui.text(pill.title, { weight: "semibold", pb: 4 }),
+          ...pill.rows.map((row) => line(row.label, row.detail)),
+          ui.button({ key: "open-panel", text: "Open side panel", size: "small", mt: 8, onPress: view.Handler(openPanel) }),
         ]),
       );
     },
@@ -298,30 +283,49 @@ module.exports = plugin.defineWindow((ctx: any) => {
   Tabs.Changed.Connect(() => changed.Fire());
   Sessions.Changed.Connect(() => changed.Fire());
 
-  const panelRow = (row: PanelRow, routed: string | undefined) =>
-    ui.frame(
-      {
-        key: `session-${row.id}`,
-        direction: "col",
-        gap: 2,
-        pad: 6,
-        radius: 6,
-        w: "full",
-        minW: 0,
-        cursor: "pointer",
-        hover: "surface-hover",
-        ...(row.id === routed ? { fill: "surface-selected" } : {}),
-        onPress: () => Tabs.Open({ sessionId: row.id, server: Sessions.Get(row.id)?.serverId ?? "local", focus: true }),
-      },
-      [
-        ui.row({ gap: 8, align: "center", w: "full", minW: 0 }, [
-          ui.icon("waveform", { size: 14, ...(row.tone ? { tone: row.tone } : { color: "icon-weak" }) }),
-          ui.text(row.title, { grow: 1, truncate: true, minW: 0 }),
-          ui.text(row.label, { size: 12, color: "text-weak" }),
-        ]),
-        ...row.details.map((line) => ui.text(`${line.label} · ${line.detail}`, { size: 12, color: "text-weak", wrap: true, pl: 22 })),
-      ],
-    );
+  // Rows show one line each; the current session's details are open unless closed.
+  const expanded = new Map<string, boolean>();
+  const panelRow = (row: PanelRow, routed: string | undefined) => {
+    const open = expanded.get(row.id) ?? row.id === routed;
+    // The arrow is beside the row's button, not inside it, so pressing it doesn't also open the session.
+    return ui.row({ key: `session-${row.id}`, gap: 2, align: "start", w: "full", minW: 0, radius: 6, ...(row.id === routed ? { fill: "surface-selected" } : {}) }, [
+      ui.iconButton({
+        key: "expand",
+        icon: open ? "chevron-down" : "chevron-right",
+        label: open ? "Hide details" : "Show details",
+        size: "small",
+        opacity: row.details.length ? 1 : 0,
+        onPress: () => {
+          expanded.set(row.id, !open);
+          changed.Fire();
+        },
+      }),
+      ui.frame(
+        {
+          key: "session",
+          direction: "col",
+          gap: 2,
+          py: 4,
+          pr: 8,
+          radius: 6,
+          grow: 1,
+          minW: 0,
+          cursor: "pointer",
+          hover: "surface-hover",
+          onPress: () => Tabs.Open({ sessionId: row.id, server: Sessions.Get(row.id)?.serverId ?? "local", focus: true }),
+        },
+        [
+          ui.row({ gap: 8, align: "center", w: "full", minW: 0 }, [
+            ui.icon("waveform", { size: 14, ...(row.tone ? { tone: row.tone } : { color: "icon-weak" }) }),
+            ui.text(row.title, { grow: 1, truncate: true, minW: 0 }),
+            ui.text(row.label, { size: 12, color: "text-weak", w: 110 }),
+            ui.text(row.amount ?? "", { size: 12, w: 48 }),
+          ]),
+          ...(open ? [ui.col({ gap: 2, pl: 22, pt: 2, w: "full" }, row.details.map((detail) => line(detail.label, detail.detail)))] : []),
+        ],
+      ),
+    ]);
+  };
 
   ctx.AddPanel({
     id: "sessions",
@@ -332,9 +336,9 @@ module.exports = plugin.defineWindow((ctx: any) => {
       view.Memo("sessions", `${changed.Version()}:${props.sessionId}`, () => {
         const now = System.Now();
         loadPerformance(now);
-        const rows = panelRows(Sessions.Open() as { id: string; title: string; parentId?: string }[], stateOf, now, time, (id) => resumes.get(id));
+        const rows = panelRows(Sessions.Open() as { id: string; title: string; parentId?: string }[], stateOf, now, clockTime, (id) => resumes.get(id));
         return ui.col(
-          { w: "full", h: "full", scrollY: true, pad: 8, gap: 4 },
+          { w: "full", h: "full", scrollY: true, pad: 8, gap: 2 },
           [...(rows.length ? rows.map((row) => panelRow(row, props.sessionId)) : [ui.text("No open sessions", { color: "text-weak" })]), ...performanceView()],
         );
       }),

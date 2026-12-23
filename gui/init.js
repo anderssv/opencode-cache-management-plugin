@@ -25,37 +25,38 @@ var span = (ms, round = Math.ceil) => {
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
 };
 var inWords = (ms) => ms < 60000 ? "in under a minute" : `in ${Math.ceil(ms / 60000)} min`;
-var dollars = (value) => value < 0.01 ? "under $0.01" : `≈$${value.toFixed(2)}`;
+var dollars = (value) => value < 0.01 ? "<$0.01" : `$${value.toFixed(2)}`;
+var clockTime = (epochMs) => {
+  const date = new Date(epochMs);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+};
 function pillOf(status, now, time, resume) {
   if (status.phase === "off")
     return notWarmed(status.why);
-  const prices = resume ? [{ label: "Resume now", detail: dollars(resume.warm) }, { label: "After it expires", detail: dollars(resume.cold) }] : [];
-  const spent = status.warms ? ` ${status.warms} warming request${status.warms === 1 ? "" : "s"} so far.` : "";
-  const spentRow = status.warms ? [{ label: "Warming requests", detail: String(status.warms) }] : [];
-  const gone = `the cache is gone around ${time(status.cacheUntil)} (${inWords(status.cacheUntil - now)}).`;
-  const expires = { label: "Cache expires", detail: `about ${time(status.cacheUntil)} · ${inWords(status.cacheUntil - now)}` };
+  const requests = status.warms ? [{ label: "Warming requests", detail: String(status.warms) }] : [];
+  const prices = resume ? [{ label: "Resume now", detail: dollars(resume.warm) }, { label: "Resume later", detail: dollars(resume.cold) }] : [];
+  const until = (at) => `${time(at)} · ${inWords(at - now)}`;
+  const amount = resume ? { amount: dollars(status.phase === "cold" ? resume.cold : resume.warm) } : {};
   switch (status.phase) {
-    case "warming":
-      return {
-        label: `Warm ${span(status.cacheUntil - now)}`,
-        tone: "success",
-        title: `Cache warming is on. Warming stops at ${time(status.stopsAt)} (${inWords(status.stopsAt - now)}); ${gone}${spent}`,
-        rows: [{ label: "Warming stops", detail: `${time(status.stopsAt)} · ${inWords(status.stopsAt - now)}` }, expires, ...spentRow, ...prices]
-      };
-    case "cooling":
-      return {
-        label: `Cache ${span(status.cacheUntil - now)}`,
-        tone: "warning",
-        title: `Warming stopped at ${time(status.stopsAt)}; ${gone}${spent}`,
-        rows: [{ label: "Warming stopped", detail: time(status.stopsAt) }, expires, ...spentRow, ...prices]
-      };
+    case "warming": {
+      const label = `Warm ${span(status.cacheUntil - now)}`;
+      const rows = [{ label: "Warming until", detail: until(status.stopsAt) }, { label: "Cache until", detail: until(status.cacheUntil) }, ...requests, ...prices];
+      return { label, status: label, ...amount, tone: "success", title: "Cache is warm", rows };
+    }
+    case "cooling": {
+      const label = `Cache ${span(status.cacheUntil - now)}`;
+      const rows = [{ label: "Warming stopped", detail: time(status.stopsAt) }, { label: "Cache until", detail: until(status.cacheUntil) }, ...requests, ...prices];
+      return { label, status: label, ...amount, tone: "warning", title: "Cache is cooling", rows };
+    }
     case "cold": {
       const since = now - status.cacheUntil;
       const ago = since < 60000 ? "under a minute ago" : since > DAYS_AFTER_MS ? `${days(since)} days ago` : `${Math.floor(since / 60000)} min ago`;
       return {
-        label: resume ? `Cold · ${dollars(resume.cold)} to resume` : `Cold ${span(since, Math.floor)} ago`,
-        title: `The cache expired around ${time(status.cacheUntil)} (${ago}). The next request writes it again; warming starts again with it.${spent}`,
-        rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)} · ${ago}` }, ...spentRow, ...resume ? [{ label: "To resume", detail: dollars(resume.cold) }] : []]
+        label: resume ? `Cold · ${dollars(resume.cold)}` : `Cold ${span(since, Math.floor)} ago`,
+        status: resume ? "Cold" : `Cold ${span(since, Math.floor)} ago`,
+        ...amount,
+        title: "Cache is cold",
+        rows: [{ label: "Expired", detail: `${time(status.cacheUntil)} · ${ago}` }, ...requests, ...resume ? [{ label: "Resume", detail: dollars(resume.cold) }] : []]
       };
     }
   }
@@ -69,12 +70,14 @@ function notWarmed(why) {
   if (why === "unknown")
     return {
       label: "Warming unknown",
-      title: "Can't tell whether this session's cache is warmed: there is no warming setting on its model or provider.",
+      status: "Warming unknown",
+      title: "Warming unknown",
       rows: [{ label: "To see times", detail: "set settings.cache.warming on the provider" }]
     };
   return {
     label: "Not warmed",
-    title: why === "off" ? "Cache warming is off for this session's model." : `This session's cache isn't warmed: ${WHY[why]}.`,
+    status: "Not warmed",
+    title: "Cache is not warmed",
     rows: [{ label: "Why", detail: WHY[why] }]
   };
 }
@@ -91,7 +94,8 @@ function panelRows(sessions, stateOf, now, time, resumeOf = () => {
     const row = {
       id: session.id,
       title: session.title || session.id,
-      label: pill?.label ?? "No request yet",
+      label: pill?.status ?? "No request yet",
+      ...pill?.amount ? { amount: pill.amount } : {},
       ...pill?.tone ? { tone: pill.tone } : {},
       details: pill?.rows ?? []
     };
@@ -147,7 +151,7 @@ var plugin = require("@opencode/plugin");
 var ui = require("@opencode/ui");
 var RPC_ID = "cache-management";
 module.exports = plugin.defineWindow((ctx) => {
-  const { Server, System, I18n, Sessions, Tabs, Dialog, Layout } = ctx.services;
+  const { Server, System, Sessions, Tabs, Dialog, Layout } = ctx.services;
   const openPanel = () => Layout.OpenPanel("sessions");
   const changed = ctx.CreateSignal();
   const sessions = new Map;
@@ -302,51 +306,46 @@ module.exports = plugin.defineWindow((ctx) => {
     ]))
   });
   const money = (value) => `$${value.toFixed(2)}`;
-  const line = (label, detail) => ui.row({ gap: 8, align: "center", w: "full" }, [ui.text(label, { size: 12, color: "text-weak", grow: 1 }), ui.text(detail, { size: 12 })]);
+  const line = (label, detail) => ui.row({ gap: 8, align: "start", w: "full", minW: 0 }, [
+    ui.text(label, { size: 12, color: "text-weak", w: 120 }),
+    ui.text(detail, { size: 12, wrap: true, grow: 1, minW: 0 })
+  ]);
+  const note = (text, extra = {}) => ui.text(text, { size: 12, color: "text-weak", wrap: true, ...extra });
   const suggestionView = (current, suggestion) => {
     if (!current || !suggestion)
       return [];
     const { percent, compactions, cameBack, justUnder } = suggestion;
     if (percent === undefined)
-      return [ui.text(`A threshold suggestion comes after ${ENOUGH} compactions that are a few days old (${compactions} so far).`, { size: 12, color: "text-weak", wrap: true, pt: 8 })];
+      return [note(`Threshold suggestion after ${ENOUGH} compactions (${compactions} so far).`, { pt: 8 })];
     const what = percent === current ? `keep ${current}%` : `${percent < current ? "lower" : "raise"} to ${percent}%`;
     return [
       ui.text(`Suggestion: ${what}`, { weight: "semibold", pt: 8 }),
-      ui.text(`You came back to ${cameBack} of ${compactions} compacted sessions, and ${justUnder} idle ones were just under. It can't tell whether a summary lost something you needed.`, { size: 12, color: "text-weak", wrap: true })
+      note(`Came back to ${cameBack} of ${compactions} compacted sessions; ${justUnder} idle ones were just under. It can't tell if a summary lost something.`)
     ];
   };
   const performanceView = () => {
     if (!performance)
-      return performanceFailed ? [ui.text("Couldn't read the savings; see the OpenCode log.", { size: 12, color: "text-weak", wrap: true, pt: 12 })] : [];
+      return performanceFailed ? [note("Couldn't read the savings; see the OpenCode log.", { pt: 12 })] : [];
     const { stats, percent } = performance;
-    const saved = stats.days.reduce((sum, d) => sum + d.saved, 0);
-    const spent = stats.days.reduce((sum, d) => sum + d.spent, 0);
-    const net = saved - spent;
-    const netColor = net > 0 ? "status-success" : "status-danger";
+    const net = stats.days.reduce((sum, d) => sum + d.saved - d.spent, 0);
+    const headline = net > 0 ? `Saved ${money(net)}` : net < 0 ? `Cost ${money(-net)} more than it saved` : "No saving yet";
     return [
-      ui.text(`Last ${stats.days.length} days`, { weight: "semibold", pt: 12 }),
-      ui.text("The gap between the lines is the saving: green where warming and compaction save more than they cost, red where they cost more. Dollars per day, estimated.", { size: 12, color: "text-weak", wrap: true }),
-      ui.row({ gap: 8, w: "full" }, [
-        ui.text("Saved (strong line) · spent (faint line)", { size: 11, color: "text-weak", grow: 1 }),
+      ui.text(headline, { size: 20, weight: "semibold", pt: 16, ...net ? { color: net > 0 ? "status-success" : "status-danger" } : {} }),
+      note(`Last ${stats.days.length} days, estimated`),
+      ui.row({ gap: 8, w: "full", pt: 8 }, [
+        ui.text("saved (strong) · spent (faint)", { size: 11, color: "text-weak", grow: 1 }),
         ui.text(`top ${money(Math.max(0, ...stats.days.flatMap((d) => [d.saved, d.spent])))}`, { size: 11, color: "text-weak" })
       ]),
       ui.canvas({ w: "full", h: 140, viewBox: [300, 140], shapes: gapShapes(stats.days, 300, 140) }),
-      ui.row({ w: "full" }, [
+      ui.row({ w: "full", pb: 8 }, [
         ui.text(stats.days[0]?.day ?? "", { size: 11, color: "text-weak", grow: 1 }),
         ui.text(stats.days.at(-1)?.day ?? "", { size: 11, color: "text-weak" })
       ]),
-      ui.row({ gap: 8, align: "center", w: "full" }, [
-        ui.text(net > 0 ? "Net saving" : "Not saving", { color: netColor, weight: "semibold", grow: 1 }),
-        ui.text(money(net), { color: netColor, weight: "semibold" })
-      ]),
-      line("Saved / spent", `${money(saved)} / ${money(spent)}`),
-      line("Pauses that hit / rewrote the cache", `${stats.hits} / ${stats.rewrites}`),
       line("Warming cost", money(stats.warmingCost)),
-      line("Compactions / came back", `${stats.compactions} / ${stats.cameBack}`),
-      line("Compaction saved / cost", `${money(stats.compactionSaved)} / ${money(stats.compactionCost)}`),
-      line("Compacts idle sessions at", percent ? `${percent}%` : "off"),
+      line("Cache hits", `${stats.hits} of ${stats.hits + stats.rewrites} pauses`),
+      line("Compactions", `${stats.compactions}, came back to ${stats.cameBack}`),
       ...suggestionView(percent, performance.suggestion),
-      ...stats.unpriced.length ? [ui.text(`No price for ${stats.unpriced.join(", ")}`, { size: 12, color: "text-weak", wrap: true })] : []
+      ...stats.unpriced.length ? [note(`No price for ${stats.unpriced.join(", ")}`)] : []
     ];
   };
   const stateOf = (sessionID) => {
@@ -356,7 +355,6 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     return sessions.get(sessionID) ?? undefined;
   };
-  const time = (at) => I18n.Date(at, "time");
   const pillFor = (props) => {
     const sessionID = props.sessionId ?? props.session?.id;
     if (!sessionID)
@@ -365,7 +363,7 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!session)
       return;
     const now = System.Now();
-    return pillOf(statusOf(session, now), now, time, resumes.get(sessionID));
+    return pillOf(statusOf(session, now), now, clockTime, resumes.get(sessionID));
   };
   ctx.AddComposerPill({
     id: "warming",
@@ -387,35 +385,53 @@ module.exports = plugin.defineWindow((ctx) => {
       const pill = pillFor(props);
       if (!pill)
         return null;
-      return view.Memo("menu", `${changed.Version()}:${pill.title}`, () => ui.col({ w: "full", pad: 8, gap: 8 }, [
-        ui.text(pill.title, { wrap: true, selectable: true }),
-        ...pill.rows.map((row) => ui.row({ gap: 8, align: "center" }, [ui.text(row.label, { color: "text-weak", grow: 1 }), ui.text(row.detail, { size: 12 })])),
-        ui.button({ key: "open-panel", text: "Open side panel", size: "small", onPress: view.Handler(openPanel) })
+      return view.Memo("menu", `${changed.Version()}:${pill.label}`, () => ui.col({ w: "full", pad: 8, gap: 4 }, [
+        ui.text(pill.title, { weight: "semibold", pb: 4 }),
+        ...pill.rows.map((row) => line(row.label, row.detail)),
+        ui.button({ key: "open-panel", text: "Open side panel", size: "small", mt: 8, onPress: view.Handler(openPanel) })
       ]));
     }
   });
   Tabs.Changed.Connect(() => changed.Fire());
   Sessions.Changed.Connect(() => changed.Fire());
-  const panelRow = (row, routed) => ui.frame({
-    key: `session-${row.id}`,
-    direction: "col",
-    gap: 2,
-    pad: 6,
-    radius: 6,
-    w: "full",
-    minW: 0,
-    cursor: "pointer",
-    hover: "surface-hover",
-    ...row.id === routed ? { fill: "surface-selected" } : {},
-    onPress: () => Tabs.Open({ sessionId: row.id, server: Sessions.Get(row.id)?.serverId ?? "local", focus: true })
-  }, [
-    ui.row({ gap: 8, align: "center", w: "full", minW: 0 }, [
-      ui.icon("waveform", { size: 14, ...row.tone ? { tone: row.tone } : { color: "icon-weak" } }),
-      ui.text(row.title, { grow: 1, truncate: true, minW: 0 }),
-      ui.text(row.label, { size: 12, color: "text-weak" })
-    ]),
-    ...row.details.map((line) => ui.text(`${line.label} · ${line.detail}`, { size: 12, color: "text-weak", wrap: true, pl: 22 }))
-  ]);
+  const expanded = new Map;
+  const panelRow = (row, routed) => {
+    const open = expanded.get(row.id) ?? row.id === routed;
+    return ui.row({ key: `session-${row.id}`, gap: 2, align: "start", w: "full", minW: 0, radius: 6, ...row.id === routed ? { fill: "surface-selected" } : {} }, [
+      ui.iconButton({
+        key: "expand",
+        icon: open ? "chevron-down" : "chevron-right",
+        label: open ? "Hide details" : "Show details",
+        size: "small",
+        opacity: row.details.length ? 1 : 0,
+        onPress: () => {
+          expanded.set(row.id, !open);
+          changed.Fire();
+        }
+      }),
+      ui.frame({
+        key: "session",
+        direction: "col",
+        gap: 2,
+        py: 4,
+        pr: 8,
+        radius: 6,
+        grow: 1,
+        minW: 0,
+        cursor: "pointer",
+        hover: "surface-hover",
+        onPress: () => Tabs.Open({ sessionId: row.id, server: Sessions.Get(row.id)?.serverId ?? "local", focus: true })
+      }, [
+        ui.row({ gap: 8, align: "center", w: "full", minW: 0 }, [
+          ui.icon("waveform", { size: 14, ...row.tone ? { tone: row.tone } : { color: "icon-weak" } }),
+          ui.text(row.title, { grow: 1, truncate: true, minW: 0 }),
+          ui.text(row.label, { size: 12, color: "text-weak", w: 110 }),
+          ui.text(row.amount ?? "", { size: 12, w: 48 })
+        ]),
+        ...open ? [ui.col({ gap: 2, pl: 22, pt: 2, w: "full" }, row.details.map((detail) => line(detail.label, detail.detail)))] : []
+      ])
+    ]);
+  };
   ctx.AddPanel({
     id: "sessions",
     title: "Cache management",
@@ -424,8 +440,8 @@ module.exports = plugin.defineWindow((ctx) => {
     render: (view, props) => view.Memo("sessions", `${changed.Version()}:${props.sessionId}`, () => {
       const now = System.Now();
       loadPerformance(now);
-      const rows = panelRows(Sessions.Open(), stateOf, now, time, (id) => resumes.get(id));
-      return ui.col({ w: "full", h: "full", scrollY: true, pad: 8, gap: 4 }, [...rows.length ? rows.map((row) => panelRow(row, props.sessionId)) : [ui.text("No open sessions", { color: "text-weak" })], ...performanceView()]);
+      const rows = panelRows(Sessions.Open(), stateOf, now, clockTime, (id) => resumes.get(id));
+      return ui.col({ w: "full", h: "full", scrollY: true, pad: 8, gap: 2 }, [...rows.length ? rows.map((row) => panelRow(row, props.sessionId)) : [ui.text("No open sessions", { color: "text-weak" })], ...performanceView()]);
     })
   });
 });

@@ -97,46 +97,54 @@ const span = (ms: number, round: (n: number) => number = Math.ceil) => {
 const inWords = (ms: number) => (ms < 60_000 ? "in under a minute" : `in ${Math.ceil(ms / 60_000)} min`);
 
 export interface Pill {
+  /** The capsule's text. */
   readonly label: string;
+  /** The label without the amount, for where that has its own column. */
+  readonly status: string;
+  /** What coming back costs now. */
+  readonly amount?: string;
   readonly tone?: "success" | "warning";
-  /** The pill's heading, as a sentence. */
+  /** A short heading. */
   readonly title: string;
-  /** The lines of the menu the pill opens. */
+  /** Label and value pairs, shown in two columns. */
   readonly rows: readonly { readonly label: string; readonly detail: string }[];
 }
 
-const dollars = (value: number) => (value < 0.01 ? "under $0.01" : `≈$${value.toFixed(2)}`);
+const dollars = (value: number) => (value < 0.01 ? "<$0.01" : `$${value.toFixed(2)}`);
+
+/** A 24-hour clock time, local. */
+export const clockTime = (epochMs: number) => {
+  const date = new Date(epochMs);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+};
 
 /** The pill for a status; `time` writes a clock time. */
 export function pillOf(status: Status, now: number, time: (epochMs: number) => string, resume?: ResumeCost): Pill {
   if (status.phase === "off") return notWarmed(status.why);
-  const prices = resume ? [{ label: "Resume now", detail: dollars(resume.warm) }, { label: "After it expires", detail: dollars(resume.cold) }] : [];
-  const spent = status.warms ? ` ${status.warms} warming request${status.warms === 1 ? "" : "s"} so far.` : "";
-  const spentRow = status.warms ? [{ label: "Warming requests", detail: String(status.warms) }] : [];
-  const gone = `the cache is gone around ${time(status.cacheUntil)} (${inWords(status.cacheUntil - now)}).`;
-  const expires = { label: "Cache expires", detail: `about ${time(status.cacheUntil)} · ${inWords(status.cacheUntil - now)}` };
+  const requests = status.warms ? [{ label: "Warming requests", detail: String(status.warms) }] : [];
+  const prices = resume ? [{ label: "Resume now", detail: dollars(resume.warm) }, { label: "Resume later", detail: dollars(resume.cold) }] : [];
+  const until = (at: number) => `${time(at)} · ${inWords(at - now)}`;
+  const amount = resume ? { amount: dollars(status.phase === "cold" ? resume.cold : resume.warm) } : {};
   switch (status.phase) {
-    case "warming":
-      return {
-        label: `Warm ${span(status.cacheUntil - now)}`,
-        tone: "success",
-        title: `Cache warming is on. Warming stops at ${time(status.stopsAt)} (${inWords(status.stopsAt - now)}); ${gone}${spent}`,
-        rows: [{ label: "Warming stops", detail: `${time(status.stopsAt)} · ${inWords(status.stopsAt - now)}` }, expires, ...spentRow, ...prices],
-      };
-    case "cooling":
-      return {
-        label: `Cache ${span(status.cacheUntil - now)}`,
-        tone: "warning",
-        title: `Warming stopped at ${time(status.stopsAt)}; ${gone}${spent}`,
-        rows: [{ label: "Warming stopped", detail: time(status.stopsAt) }, expires, ...spentRow, ...prices],
-      };
+    case "warming": {
+      const label = `Warm ${span(status.cacheUntil - now)}`;
+      const rows = [{ label: "Warming until", detail: until(status.stopsAt) }, { label: "Cache until", detail: until(status.cacheUntil) }, ...requests, ...prices];
+      return { label, status: label, ...amount, tone: "success", title: "Cache is warm", rows };
+    }
+    case "cooling": {
+      const label = `Cache ${span(status.cacheUntil - now)}`;
+      const rows = [{ label: "Warming stopped", detail: time(status.stopsAt) }, { label: "Cache until", detail: until(status.cacheUntil) }, ...requests, ...prices];
+      return { label, status: label, ...amount, tone: "warning", title: "Cache is cooling", rows };
+    }
     case "cold": {
       const since = now - status.cacheUntil;
       const ago = since < 60_000 ? "under a minute ago" : since > DAYS_AFTER_MS ? `${days(since)} days ago` : `${Math.floor(since / 60_000)} min ago`;
       return {
-        label: resume ? `Cold · ${dollars(resume.cold)} to resume` : `Cold ${span(since, Math.floor)} ago`,
-        title: `The cache expired around ${time(status.cacheUntil)} (${ago}). The next request writes it again; warming starts again with it.${spent}`,
-        rows: [{ label: "Cache expired", detail: `about ${time(status.cacheUntil)} · ${ago}` }, ...spentRow, ...(resume ? [{ label: "To resume", detail: dollars(resume.cold) }] : [])],
+        label: resume ? `Cold · ${dollars(resume.cold)}` : `Cold ${span(since, Math.floor)} ago`,
+        status: resume ? "Cold" : `Cold ${span(since, Math.floor)} ago`,
+        ...amount,
+        title: "Cache is cold",
+        rows: [{ label: "Expired", detail: `${time(status.cacheUntil)} · ${ago}` }, ...requests, ...(resume ? [{ label: "Resume", detail: dollars(resume.cold) }] : [])],
       };
     }
   }
@@ -152,12 +160,14 @@ function notWarmed(why: keyof typeof WHY | "unknown"): Pill {
   if (why === "unknown")
     return {
       label: "Warming unknown",
-      title: "Can't tell whether this session's cache is warmed: there is no warming setting on its model or provider.",
+      status: "Warming unknown",
+      title: "Warming unknown",
       rows: [{ label: "To see times", detail: "set settings.cache.warming on the provider" }],
     };
   return {
     label: "Not warmed",
-    title: why === "off" ? "Cache warming is off for this session's model." : `This session's cache isn't warmed: ${WHY[why]}.`,
+    status: "Not warmed",
+    title: "Cache is not warmed",
     rows: [{ label: "Why", detail: WHY[why] }],
   };
 }

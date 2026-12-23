@@ -38,24 +38,25 @@ per-model settings and costs.
 | --- | --- |
 | **Warm 23m** (green) | Warming is on; the cache should last 23 more minutes |
 | **Cache 3m** (yellow) | Warming has stopped, 30 minutes after the last request or after a warming request missed the cache; the cache lives until its TTL runs out |
-| **Cold · ≈$1.20 to resume** | The cache has expired; the next request writes it again, and warming starts again. Without a price it says how long ago: **Cold 12m ago** |
+| **Cold · $1.20** | The cache has expired; the next request writes it again for about that much, and warming starts again. Without a price it says how long ago: **Cold 12m ago** |
 | **Not warmed** | Warming is off for the model, the cache outlives the warming window, or the setting is invalid |
 | **Warming unknown** | No warming setting on the model or provider; a top-level one can't be read |
 
-Click it for the details, with a button that opens the side panel. They show when warming stops, when the cache expires, how many warming requests were sent, and what the
-next request costs now and after the cache has expired. Costs are estimates for reading or writing the context at the
-model's list price, and are left out right after a compaction.
+Click it for the details, with a button that opens the side panel: until when warming runs and the cache lasts, how
+many warming requests were sent, and what the next request costs now and later. Costs are estimates for reading or
+writing the context at the model's list price, and are left out right after a compaction. Times are 24-hour.
 
 Subagent sessions aren't warmed and get no pill, and neither does a session that has never run a request.
 
 ## The side panel
 
-**Cache management** lists the sessions open in tabs with their status and times, the one about to lose its cache first.
-Clicking a session opens it.
+**Cache management** lists the sessions open in tabs, one line each, with their status and what coming back costs, the
+one about to lose its cache first. The arrow shows a session's details (the current one is open already); clicking the
+rest of the row opens the session.
 
-Below them, a chart shows what was saved and spent per day over the last 14 days. The gap between the lines is the
-difference: green where warming and compaction save more than they cost, red where they cost more. Under it are the net
-amount, the pauses that hit or rewrote the cache, what warming cost, and how idle compaction did.
+Below them: what warming and compaction saved over the last 14 days, a chart of what was saved and spent per day (green
+where they save more than they cost, red where they cost more), what warming cost, how many pauses hit the cache, and
+how often you came back to compacted sessions.
 
 The savings are estimates at list prices, compared with writing the whole context again after each pause.
 

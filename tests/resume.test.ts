@@ -22,16 +22,17 @@ describe("the pill with a resume cost", () => {
   const resume = { warm: 0.004, cold: 1 };
 
   test("a cold session says what resuming costs", () => {
-    expect(pill(120 * MIN, resume).label).toBe("Cold · ≈$1.00 to resume");
-    expect(pill(120 * MIN, resume).rows.at(-1)).toEqual({ label: "To resume", detail: "≈$1.00" });
+    expect(pill(120 * MIN, resume)).toMatchObject({ label: "Cold · $1.00", status: "Cold", amount: "$1.00" });
+    expect(pill(120 * MIN, resume).rows.at(-1)).toEqual({ label: "Resume", detail: "$1.00" });
   });
 
   test("a warm one keeps its label, the menu saying both prices", () => {
     expect(pill(MIN, resume).label).toBe(pill(MIN).label);
     expect(pill(MIN, resume).rows.slice(-2)).toEqual([
-      { label: "Resume now", detail: "under $0.01" },
-      { label: "After it expires", detail: "≈$1.00" },
+      { label: "Resume now", detail: "<$0.01" },
+      { label: "Resume later", detail: "$1.00" },
     ]);
+    expect(pill(MIN, resume).amount).toBe("<$0.01");
   });
 
   test("no amount when unknown", () => {

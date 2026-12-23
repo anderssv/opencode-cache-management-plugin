@@ -41,12 +41,17 @@ describe("panelRows: every open session's warming, the one about to lose its cac
       tone: "warning",
       details: [
         { label: "Warming stopped", detail: "t58" },
-        { label: "Cache expires", detail: "about t61 · in 1 min" },
+        { label: "Cache until", detail: "t61 · in 1 min" },
       ],
     });
   });
 
   test("an untitled session shows its id", () => {
     expect(panelRows([{ id: "x", title: "" }], () => undefined, 0, time)[0]!.title).toBe("x");
+  });
+
+  test("what coming back costs has its own column, not in the status", () => {
+    const rows = panelRows(sessions, (id) => states.get(id), 60 * MIN, time, () => ({ warm: 0.05, cold: 1.25 }));
+    expect(rows.slice(0, 3).map((r) => [r.label, r.amount])).toEqual([["Cache 1m", "$0.05"], ["Warm 23m", "$0.05"], ["Cold", "$1.25"]]);
   });
 });
