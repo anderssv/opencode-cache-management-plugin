@@ -2,5 +2,5 @@ id = "cache-warming"
 name = "Cache warming"
 version = "0.2.0"
 contract = "1.22"
-description = "A pill that shows whether the session's prompt cache is being warmed, and how long until warming stops and the cache expires"
+description = "Prompt cache status for each session in a pill and a side panel, what warming and compaction save, and compaction of large idle sessions"
 capabilities = ["server-rpc"]

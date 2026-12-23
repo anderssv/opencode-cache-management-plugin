@@ -344,7 +344,7 @@ module.exports = plugin.defineWindow((ctx) => {
     id: "sessions",
     title: "Cache warming",
     icon: "waveform",
-    description: "Cache warming status and times for every open session",
+    description: "Cache warming status and times for every open session, and what warming and compaction saved",
     render: (view, props) => view.Memo("sessions", `${changed.Version()}:${props.sessionId}`, () => {
       const now = System.Now();
       loadPerformance(now);

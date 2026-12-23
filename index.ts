@@ -49,7 +49,7 @@ if (holder.__cacheWarming?.version !== STATE_VERSION) holder.__cacheWarming = { 
 const shared = holder.__cacheWarming;
 
 // Follows each top-level session's requests the way OpenCode's warming does, without changing them, and tells the
-// desktop pill. Kept in memory: OpenCode's own warming schedule doesn't survive a restart either.
+// desktop pill and panel. Kept in memory: OpenCode's own warming schedule doesn't survive a restart either.
 export default Plugin.define({
   id: "cache-warming",
   async setup(ctx) {

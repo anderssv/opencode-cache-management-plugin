@@ -66,7 +66,7 @@ module.exports = plugin.defineWindow((ctx: any) => {
     });
   };
 
-  // Idle compaction's settings, shown under Settings › Plugins. `dragged` is the slider before it is let go.
+  // Idle compaction's settings, shown under Settings › Extensions. `dragged` is the slider before it is let go.
   let settings: { enabled: boolean; percent: number } | undefined;
   let settingsAt = 0;
   let dragged: number | undefined;
@@ -264,7 +264,7 @@ module.exports = plugin.defineWindow((ctx: any) => {
     id: "sessions",
     title: "Cache warming",
     icon: "waveform",
-    description: "Cache warming status and times for every open session",
+    description: "Cache warming status and times for every open session, and what warming and compaction saved",
     render: (view: any, props: any) =>
       view.Memo("sessions", `${changed.Version()}:${props.sessionId}`, () => {
         const now = System.Now();
